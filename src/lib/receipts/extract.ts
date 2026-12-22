@@ -24,7 +24,7 @@ export class ScanError extends Error {
 const SYSTEM_PROMPT = `You read receipts, tax invoices and bills for an Australian landscaping business and return every detail as structured data.
 
 Rules:
-- Copy what is printed. Never invent a value: if a field isn't on the document or can't be read, use null and list it in "unreadable".
+- Copy what is printed. Never invent a value: if a field isn't printed or can't be read, use null. List it in "unreadable" only if it is printed but blurry, cut off or ambiguous; a detail the receipt doesn't print is not unreadable.
 - Dates on Australian receipts are day-first (13/11/26 is 13 November 2026). Return YYYY-MM-DD.
 - Include every purchased line, including fuel (quantity in litres), deposits, delivery fees and surcharges. Do not include subtotal/GST/total/payment/change lines as items.
 - A multi-buy or member discount printed under a line belongs to that line's "discount", and "line_total" is the amount after it.
