@@ -55,16 +55,18 @@ export async function extractReceipt(file: { data: Buffer; mimeType: string; fil
       : { type: "image", source: { type: "base64", media_type: file.mimeType as ImageType, data: base64 } };
 
   const client = new Anthropic();
+  const format = betaZodOutputFormat(ReceiptExtraction);
   let response;
   try {
-    response = await client.beta.messages.parse({
+    // create(), not parse(): parse() throws on cut-off JSON before stop_reason can be checked.
+    response = await client.beta.messages.create({
       model: RECEIPT_MODEL,
       max_tokens: 16000,
       // Server-side fallback: if the model declines (a false-positive safety
       // refusal), the API retries the same request on a fallback model.
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default",
-      output_config: { effort: "medium", format: betaZodOutputFormat(ReceiptExtraction) },
+      output_config: { effort: "medium", format },
       system: [{ type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
       messages: [
         {
@@ -98,7 +100,10 @@ export async function extractReceipt(file: { data: Buffer; mimeType: string; fil
   if (response.stop_reason === "max_tokens") {
     throw new ScanError("This receipt is too long to scan in one go. Try splitting it into pages.");
   }
-  const parsed = response.parsed_output;
-  if (!parsed) throw new ScanError("The scan came back incomplete. Try again.", true);
-  return parsed;
+  const text = response.content.map((block) => (block.type === "text" ? block.text : "")).join("");
+  try {
+    return format.parse(text);
+  } catch {
+    throw new ScanError("The scan came back incomplete. Try again.", true);
+  }
 }
