@@ -24,7 +24,7 @@ export class ScanError extends Error {
 const SYSTEM_PROMPT = `You read receipts, tax invoices and bills for an Australian landscaping business and return every detail as structured data.
 
 Rules:
-- Copy what is printed. Never invent a value: if a field isn't on the document or can't be read, use null and list it in "unreadable".
+- Copy what is printed. Never invent a value: if a field isn't printed or can't be read, use null. List it in "unreadable" only if it is printed but blurry, cut off or ambiguous; a detail the receipt doesn't print is not unreadable.
 - Dates on Australian receipts are day-first (13/11/26 is 13 November 2026). Return YYYY-MM-DD.
 - Include every purchased line, including fuel (quantity in litres), deposits, delivery fees and surcharges. Do not include subtotal/GST/total/payment/change lines as items.
 - A multi-buy or member discount printed under a line belongs to that line's "discount", and "line_total" is the amount after it.
@@ -55,16 +55,18 @@ export async function extractReceipt(file: { data: Buffer; mimeType: string; fil
       : { type: "image", source: { type: "base64", media_type: file.mimeType as ImageType, data: base64 } };
 
   const client = new Anthropic();
+  const format = betaZodOutputFormat(ReceiptExtraction);
   let response;
   try {
-    response = await client.beta.messages.parse({
+    // create(), not parse(): parse() throws on cut-off JSON before stop_reason can be checked.
+    response = await client.beta.messages.create({
       model: RECEIPT_MODEL,
       max_tokens: 16000,
       // Server-side fallback: if the model declines (a false-positive safety
       // refusal), the API retries the same request on a fallback model.
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default",
-      output_config: { effort: "medium", format: betaZodOutputFormat(ReceiptExtraction) },
+      output_config: { effort: "medium", format },
       system: [{ type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
       messages: [
         {
@@ -98,7 +100,10 @@ export async function extractReceipt(file: { data: Buffer; mimeType: string; fil
   if (response.stop_reason === "max_tokens") {
     throw new ScanError("This receipt is too long to scan in one go. Try splitting it into pages.");
   }
-  const parsed = response.parsed_output;
-  if (!parsed) throw new ScanError("The scan came back incomplete. Try again.", true);
-  return parsed;
+  const text = response.content.map((block) => (block.type === "text" ? block.text : "")).join("");
+  try {
+    return format.parse(text);
+  } catch {
+    throw new ScanError("The scan came back incomplete. Try again.", true);
+  }
 }
