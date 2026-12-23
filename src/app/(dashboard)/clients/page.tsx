@@ -4,6 +4,8 @@ import { db } from "@/db";
 import { clients } from "@/db/schema";
 import { getOrg } from "@/lib/auth";
 import { loadLedger } from "@/lib/data/ledger";
+import { loadAnalytics } from "@/lib/data/analytics";
+import { GradeBadge } from "../analytics/shared";
 import { toCents } from "@/lib/money";
 import { formatCents } from "@/lib/format";
 import { EmptyState, LinkButton, Page, PageHeader, Row, Section } from "@/components/kit/ui";
@@ -13,9 +15,10 @@ export const metadata = { title: "Clients" };
 export default async function ClientsPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
   const org = await getOrg();
   const { q } = await searchParams;
-  const [rows, ledger] = await Promise.all([
+  const [rows, ledger, analytics] = await Promise.all([
     db.query.clients.findMany({ where: eq(clients.orgId, org.id), orderBy: asc(clients.name) }),
     loadLedger(org.id),
+    loadAnalytics(org.id, org.gstRegistered),
   ]);
 
   const paidBy = new Map<string, number>();
@@ -69,6 +72,9 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
                   <span className="flex items-center gap-1.5">
                     {c.name}
                     {c.isPreferred && <Star className="h-3.5 w-3.5 fill-[var(--series-4)] text-[var(--series-4)]" aria-label="Preferred" />}
+                    {analytics.customerById.get(c.id)?.grade && (
+                      <GradeBadge grade={analytics.customerById.get(c.id)!.grade} score={analytics.customerById.get(c.id)!.score} />
+                    )}
                   </span>
                 }
                 subtitle={[c.phone, c.address].filter(Boolean).join(" · ") || c.email || undefined}

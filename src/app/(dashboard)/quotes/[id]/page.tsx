@@ -7,6 +7,7 @@ import { quotes } from "@/db/schema";
 import { getOrg } from "@/lib/auth";
 import { clientOptions, jobCategoryOptions } from "@/lib/data/lookups";
 import { categoryMargins } from "@/lib/data/insights";
+import { loadWinModel } from "@/lib/data/analytics";
 import { parseStoredLines } from "@/lib/line-items";
 import { toCents } from "@/lib/money";
 import { toDateInput } from "@/lib/periods";
@@ -58,6 +59,8 @@ export default async function QuotePage({
     );
   }
 
+  const { win, featuresFor } = ["draft", "sent"].includes(quote.status) && !quote.job ? await loadWinModel(org.id, org.gstRegistered) : { win: null, featuresFor: null };
+  const chance = win?.ok && featuresFor ? win.model.predict(featuresFor(quote)) : null;
   const expired = quote.validUntil && quote.validUntil < new Date() && ["draft", "sent"].includes(quote.status);
   const margin =
     quote.estimatedCost && toCents(quote.subtotal) > 0
@@ -126,6 +129,33 @@ export default async function QuotePage({
             {quote.sentAt ? `Sent ${formatDate(quote.sentAt)}. ` : ""}
             Recording the outcome keeps your win rate accurate.
           </p>
+        </Section>
+      )}
+
+      {chance && (
+        <Section title="Chance of a yes" action={<a href="/analytics/win-chance">How it works</a>}>
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+            <div>
+              <div className={`text-[2rem] font-semibold leading-none tracking-[-0.02em] ${chance.probability >= 0.65 ? "text-good" : chance.probability < 0.35 ? "text-bad" : ""}`}>
+                {(chance.probability * 100).toFixed(0)}%
+              </div>
+              <div className="footnote mt-1 text-label-2">vs {(win!.ok ? win!.model.baseRate * 100 : 0).toFixed(0)}% on an average quote</div>
+            </div>
+            <ul className="min-w-[220px] flex-1 space-y-1 text-[14px]">
+              {chance.drivers
+                .filter((d) => Math.abs(d.points) >= 1)
+                .slice(0, 4)
+                .map((d) => (
+                  <li key={d.group} className="flex justify-between gap-3">
+                    <span className="truncate text-label-2">{d.label}</span>
+                    <span className={`num font-semibold ${d.points > 0 ? "text-good" : "text-bad"}`}>
+                      {d.points > 0 ? "+" : "−"}
+                      {Math.abs(d.points).toFixed(0)} pts
+                    </span>
+                  </li>
+                ))}
+            </ul>
+          </div>
         </Section>
       )}
 

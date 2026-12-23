@@ -4,10 +4,10 @@ import { clerkEnabled } from "@/lib/env";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: { default: "Landscape Tracker", template: "%s · Landscape Tracker" },
-  description: "Jobs, receipts, profit and GST for a landscaping business",
-  applicationName: "Landscape Tracker",
-  appleWebApp: { capable: true, title: "Landscape", statusBarStyle: "default" },
+  title: { default: "RootForce", template: "%s · RootForce" },
+  description: "Jobs, receipts, profit, GST and customer analysis for RootForce",
+  applicationName: "RootForce",
+  appleWebApp: { capable: true, title: "RootForce", statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = {

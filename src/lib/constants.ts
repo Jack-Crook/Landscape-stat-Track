@@ -134,3 +134,42 @@ export const PAYMENT_METHOD_LABELS: Record<string, string> = {
 export const DEFAULT_TAX_RATE = 0.1; // 10% AU GST
 export const DEFAULT_MILEAGE_RATE = 0.88; // ATO cents-per-km rate (2024–25 and 2025–26)
 export const AU_FINANCIAL_YEAR_START_MONTH = 7; // July
+
+// ─── Customer details for analysis ───────────────────────────────────────────
+
+export const LEAD_SOURCES = [
+  { key: "referral", label: "Referral from a client" },
+  { key: "word_of_mouth", label: "Word of mouth" },
+  { key: "google", label: "Google search" },
+  { key: "google_maps", label: "Google Maps / reviews" },
+  { key: "facebook", label: "Facebook" },
+  { key: "instagram", label: "Instagram" },
+  { key: "job_sites", label: "Hipages / Airtasker" },
+  { key: "signage", label: "Ute or site signage" },
+  { key: "letterbox", label: "Flyer / letterbox drop" },
+  { key: "website", label: "RootForce website" },
+  { key: "other", label: "Other" },
+] as const;
+
+export const LEAD_SOURCE_LABELS: Record<string, string> = Object.fromEntries(LEAD_SOURCES.map((s) => [s.key, s.label]));
+
+export const CLIENT_TYPES = [
+  { key: "residential", label: "Homeowner" },
+  { key: "rental", label: "Landlord / property manager" },
+  { key: "commercial", label: "Business" },
+  { key: "body_corporate", label: "Body corporate / strata" },
+  { key: "public", label: "School, council or club" },
+] as const;
+
+export const CLIENT_TYPE_LABELS: Record<string, string> = Object.fromEntries(CLIENT_TYPES.map((s) => [s.key, s.label]));
+
+/** Brackets only: enough for analysis without storing anyone's birth date. */
+export const AGE_BRACKETS = [
+  { key: "18-29", label: "18–29" },
+  { key: "30-44", label: "30–44" },
+  { key: "45-59", label: "45–59" },
+  { key: "60-74", label: "60–74" },
+  { key: "75+", label: "75+" },
+] as const;
+
+export const AGE_BRACKET_LABELS: Record<string, string> = Object.fromEntries(AGE_BRACKETS.map((s) => [s.key, s.label]));

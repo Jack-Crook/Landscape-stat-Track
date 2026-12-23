@@ -8,7 +8,14 @@ import { median } from "@/lib/finance";
 import { toCents } from "@/lib/money";
 import { daysBetween } from "@/lib/periods";
 import { formatCents, formatDate } from "@/lib/format";
+import { loadAnalytics } from "@/lib/data/analytics";
+import { areaOf } from "@/lib/analytics/area";
+import { CUSTOMER_STATUS_LABELS } from "@/lib/analytics/customers";
+import { GradeBadge, STATUS_TONE } from "../../analytics/shared";
 import {
+  AGE_BRACKET_LABELS,
+  CLIENT_TYPE_LABELS,
+  LEAD_SOURCE_LABELS,
   INVOICE_STATUS_LABELS,
   INVOICE_STATUS_TONES,
   JOB_STATUS_LABELS,
@@ -16,7 +23,7 @@ import {
   QUOTE_STATUS_LABELS,
   QUOTE_STATUS_TONES,
 } from "@/lib/constants";
-import { LinkButton, Page, PageHeader, Pill, Row, Section, StatTile } from "@/components/kit/ui";
+import { KeyValue, LinkButton, Page, PageHeader, Pill, Row, Section, StatTile } from "@/components/kit/ui";
 import { ConfirmSubmit } from "@/components/kit/client";
 import { ClientForm } from "../client-form";
 import { deleteClient } from "../actions";
@@ -48,11 +55,14 @@ export default async function ClientPage({
     );
   }
 
-  const [clientJobs, clientInvoices, clientQuotes] = await Promise.all([
+  const [clientJobs, clientInvoices, clientQuotes, analytics] = await Promise.all([
     db.query.jobs.findMany({ where: and(eq(jobs.orgId, org.id), eq(jobs.clientId, id)), orderBy: desc(jobs.createdAt) }),
     db.query.invoices.findMany({ where: and(eq(invoices.orgId, org.id), eq(invoices.clientId, id)), orderBy: desc(invoices.issueDate) }),
     db.query.quotes.findMany({ where: and(eq(quotes.orgId, org.id), eq(quotes.clientId, id)), orderBy: desc(quotes.createdAt) }),
+    loadAnalytics(org.id, org.gstRegistered),
   ]);
+  const score = analytics.customerById.get(id);
+  const area = areaOf(client);
 
   const paid = clientInvoices.filter((i) => i.status === "paid");
   const lifetime = paid.reduce((s, i) => s + toCents(i.total), 0);
@@ -110,6 +120,62 @@ export default async function ClientPage({
           hint={winRate == null ? "No quote decisions yet" : `Accepts ${winRate.toFixed(0)}% of quotes`}
         />
       </div>
+
+      {score && (
+        <Section
+          title="Customer score"
+          action={<a href="/analytics/customers">All clients</a>}
+          footer={score.jobs ? "Profit, margin and loyalty are ranked against your other clients. Next 12 months assumes they keep their usual pattern." : undefined}
+        >
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            <GradeBadge grade={score.grade} score={score.score} className="text-[15px]" />
+            <Pill tone={STATUS_TONE[score.status]}>{CUSTOMER_STATUS_LABELS[score.status]}</Pill>
+            {score.tags.map((t) => (
+              <Pill key={t}>{t}</Pill>
+            ))}
+          </div>
+          {score.parts ? (
+            <div className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+              {(
+                [
+                  ["Profit per year", score.parts.value, formatCents(score.profitPerYear)],
+                  ["Pays on time", score.parts.payment, score.medianDaysToPay == null ? "No paid invoices" : `${Math.round(score.medianDaysToPay)} days`],
+                  ["Comes back", score.parts.loyalty, score.typicalGapDays ? `Every ~${Math.round(score.typicalGapDays)} days` : `${score.jobs} job${score.jobs === 1 ? "" : "s"}`],
+                  ["Margin", score.parts.margin, score.margin == null ? "—" : `${score.margin.toFixed(0)}%`],
+                  ["Says yes to quotes", score.parts.winRate, score.winRate == null ? "No quotes yet" : `${score.winRate.toFixed(0)}%`],
+                  ["Next 12 months (rough)", null, formatCents(score.projected12m)],
+                ] as const
+              ).map(([label, value, detail]) => (
+                <div key={label}>
+                  <div className="flex items-baseline justify-between gap-2 text-[14px]">
+                    <span className="font-medium">{label}</span>
+                    <span className="num footnote text-label-2">{detail}</span>
+                  </div>
+                  {value != null && (
+                    <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-fill">
+                      <div className="h-full rounded-full bg-[var(--series-3)]" style={{ width: `${Math.max(2, value)}%` }} />
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-label-2">Scores appear once they have a finished, priced job.</p>
+          )}
+        </Section>
+      )}
+
+      <Section title="About" action={<a href={`/clients/${id}?edit=1`}>Edit</a>}>
+        <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+          <KeyValue
+            label="Found you through"
+            value={client.leadSource ? `${LEAD_SOURCE_LABELS[client.leadSource] ?? client.leadSource}${client.referredBy ? ` (${client.referredBy})` : ""}` : "—"}
+          />
+          <KeyValue label="Type" value={client.clientType ? CLIENT_TYPE_LABELS[client.clientType] ?? client.clientType : "—"} />
+          <KeyValue label="Age group" value={client.ageBracket ? AGE_BRACKET_LABELS[client.ageBracket] ?? client.ageBracket : "—"} />
+          <KeyValue label="Area" value={area ? `${area}${client.postcode ? ` ${client.postcode}` : ""}` : "—"} />
+        </dl>
+      </Section>
 
       {client.notes && (
         <Section title="Notes">
