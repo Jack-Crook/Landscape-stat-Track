@@ -132,12 +132,16 @@ export function ColumnChart({
   series,
   height = 220,
   caption,
+  valueFormat,
 }: {
   data: Array<{ label: string; values: Record<string, number> }>;
   series: Series[];
   height?: number;
   caption: string;
+  /** Defaults to money (cents). */
+  valueFormat?: ValueFormat;
 }) {
+  const fmt = valueFormat ? formatter(valueFormat) : tipMoney;
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
   const pad = { top: 8, right: 4, bottom: 24, left: 52 };
@@ -168,7 +172,7 @@ export function ColumnChart({
               <g key={t}>
                 <line x1={pad.left} x2={width - pad.right} y1={y(t)} y2={y(t)} stroke="var(--grid)" strokeWidth={1} />
                 <text x={pad.left - 8} y={y(t)} dy="0.32em" textAnchor="end" className="num fill-[var(--label-3)] text-[11px]">
-                  {axisMoney(t, maxAbs)}
+                  {valueFormat ? fmt(t) : axisMoney(t, maxAbs)}
                 </text>
               </g>
             ))}
@@ -209,7 +213,7 @@ export function ColumnChart({
                   <span className="h-2 w-2 rounded-[2px]" style={{ background: s.color }} />
                   {s.name}
                 </span>
-                <span className="num font-semibold">{tipMoney(data[hover].values[s.key] ?? 0)}</span>
+                <span className="num font-semibold">{fmt(data[hover].values[s.key] ?? 0)}</span>
               </div>
             ))}
           </Tooltip>
@@ -218,7 +222,7 @@ export function ColumnChart({
       <SrTable
         caption={caption}
         headers={["Period", ...series.map((s) => s.name)]}
-        rows={data.map((d) => [d.label, ...series.map((s) => tipMoney(d.values[s.key] ?? 0))])}
+        rows={data.map((d) => [d.label, ...series.map((s) => fmt(d.values[s.key] ?? 0))])}
       />
     </figure>
   );

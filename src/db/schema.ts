@@ -126,10 +126,22 @@ export const clients = pgTable(
     email: text("email"),
     notes: text("notes"),
     isPreferred: boolean("is_preferred").notNull().default(false),
+    // Analysis fields (all optional). Keys live in src/lib/constants.ts.
+    /** How they heard about the business: LEAD_SOURCES key. */
+    leadSource: text("lead_source"),
+    /** Who referred them, when leadSource is 'referral'. */
+    referredBy: text("referred_by"),
+    /** CLIENT_TYPES key: residential, rental, commercial, body_corporate, public. */
+    clientType: text("client_type"),
+    /** AGE_BRACKETS key. A bracket, never a birth date. */
+    ageBracket: text("age_bracket"),
+    /** Filled from the address when left blank, so area analysis works. */
+    suburb: text("suburb"),
+    postcode: text("postcode"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
-  (t) => [index("clients_org_idx").on(t.orgId)]
+  (t) => [index("clients_org_idx").on(t.orgId), index("clients_lead_source_idx").on(t.orgId, t.leadSource)]
 );
 
 // ─── Jobs ─────────────────────────────────────────────────────────────────────

@@ -8,6 +8,11 @@ import { db } from "@/db";
 import { clients } from "@/db/schema";
 import { requireOrg } from "@/lib/auth";
 import { checkbox, formObject, invalid, optionalText, requiredText, type FormState } from "@/lib/actions";
+import { AGE_BRACKETS, CLIENT_TYPES, LEAD_SOURCES } from "@/lib/constants";
+import { parseAuAddress } from "@/lib/analytics/area";
+
+const oneOf = (keys: readonly { key: string }[]) =>
+  z.preprocess((v) => (v === "" ? undefined : v), z.enum(keys.map((k) => k.key) as [string, ...string[]]).optional());
 
 const clientSchema = z.object({
   name: requiredText("Client name is required"),
@@ -16,6 +21,12 @@ const clientSchema = z.object({
   address: optionalText,
   notes: optionalText,
   isPreferred: checkbox,
+  leadSource: oneOf(LEAD_SOURCES),
+  referredBy: optionalText,
+  clientType: oneOf(CLIENT_TYPES),
+  ageBracket: oneOf(AGE_BRACKETS),
+  suburb: optionalText,
+  postcode: z.preprocess((v) => (v === "" ? undefined : v), z.string().trim().regex(/^\d{4}$/, "4-digit postcode").optional()),
 });
 
 export async function saveClient(_prev: FormState, formData: FormData): Promise<FormState> {
@@ -24,6 +35,8 @@ export async function saveClient(_prev: FormState, formData: FormData): Promise<
   const parsed = clientSchema.safeParse(formObject(formData));
   if (!parsed.success) return invalid(parsed.error);
   const d = parsed.data;
+  // Fill the area from the address when it isn't typed, so area analysis works without extra effort.
+  const parsedArea = parseAuAddress(d.address);
   const values = {
     name: d.name,
     email: d.email ?? null,
@@ -31,6 +44,12 @@ export async function saveClient(_prev: FormState, formData: FormData): Promise<
     address: d.address ?? null,
     notes: d.notes ?? null,
     isPreferred: d.isPreferred,
+    leadSource: d.leadSource ?? null,
+    referredBy: d.leadSource === "referral" || d.referredBy ? (d.referredBy ?? null) : null,
+    clientType: d.clientType ?? null,
+    ageBracket: d.ageBracket ?? null,
+    suburb: d.suburb ?? parsedArea?.suburb ?? null,
+    postcode: d.postcode ?? parsedArea?.postcode ?? null,
     updatedAt: new Date(),
   };
 

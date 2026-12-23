@@ -29,7 +29,7 @@ test("scan from the centre tab with the camera input", async ({ page }) => {
 });
 
 test("no horizontal scrolling on key pages", async ({ page }) => {
-  for (const path of ["/", "/jobs", "/receipts", "/spending", "/reports", "/tax", "/insights", "/quotes/new", "/receipts/new"]) {
+  for (const path of ["/", "/jobs", "/receipts", "/spending", "/reports", "/tax", "/insights", "/quotes/new", "/receipts/new", "/analytics/profit", "/analytics/win-chance", "/analytics/customers", "/analytics/marketing", "/clients/new"]) {
     await page.goto(path);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow, `${path} scrolls sideways by ${overflow}px`).toBeLessThanOrEqual(1);

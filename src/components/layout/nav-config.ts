@@ -1,6 +1,10 @@
 import {
   BarChart3,
   Briefcase,
+  Gauge,
+  Megaphone,
+  Target,
+  TrendingUp,
   Camera,
   FileText,
   Home,
@@ -32,7 +36,16 @@ export const GROUPS: { title?: string; items: Item[] }[] = [
       { href: "/spending", label: "Spending", icon: ShoppingCart },
       { href: "/reports", label: "Profit & loss", icon: BarChart3 },
       { href: "/tax", label: "Tax & GST", icon: Landmark },
+    ],
+  },
+  {
+    title: "Analysis",
+    items: [
       { href: "/insights", label: "Insights", icon: Lightbulb },
+      { href: "/analytics/profit", label: "Profit analysis", icon: TrendingUp },
+      { href: "/analytics/win-chance", label: "Win chance", icon: Target },
+      { href: "/analytics/customers", label: "Customer scores", icon: Gauge },
+      { href: "/analytics/marketing", label: "Lead sources & areas", icon: Megaphone },
     ],
   },
 ];

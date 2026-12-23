@@ -4,6 +4,7 @@ import { useActionState } from "react";
 import { Field, Section, Toggle } from "@/components/kit/ui";
 import { FormMessage, SubmitButton } from "@/components/kit/client";
 import type { FormState } from "@/lib/actions";
+import { AGE_BRACKETS, CLIENT_TYPES, LEAD_SOURCES } from "@/lib/constants";
 import { saveClient } from "./actions";
 
 type ClientValues = {
@@ -14,7 +15,26 @@ type ClientValues = {
   address?: string | null;
   notes?: string | null;
   isPreferred?: boolean;
+  leadSource?: string | null;
+  referredBy?: string | null;
+  clientType?: string | null;
+  ageBracket?: string | null;
+  suburb?: string | null;
+  postcode?: string | null;
 };
+
+function Choice({ name, value, options, placeholder }: { name: string; value?: string | null; options: readonly { key: string; label: string }[]; placeholder: string }) {
+  return (
+    <select id={name} name={name} className="field" defaultValue={value ?? ""}>
+      <option value="">{placeholder}</option>
+      {options.map((o) => (
+        <option key={o.key} value={o.key}>
+          {o.label}
+        </option>
+      ))}
+    </select>
+  );
+}
 
 export function ClientForm({ client, returnTo }: { client?: ClientValues; returnTo?: string }) {
   const [state, action] = useActionState<FormState, FormData>(saveClient, {});
@@ -44,6 +64,28 @@ export function ClientForm({ client, returnTo }: { client?: ClientValues; return
           <div className="sm:col-span-2">
             <Toggle name="isPreferred" defaultChecked={client?.isPreferred} label="Preferred client" description="Shows a star in your client list." />
           </div>
+        </div>
+      </Section>
+      <Section title="For your analysis" footer="All optional. These feed the win-chance, customer and lead source analysis. Ask before recording someone's age group.">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="How did they hear about you?" htmlFor="leadSource" error={e.leadSource}>
+            <Choice name="leadSource" value={client?.leadSource} options={LEAD_SOURCES} placeholder="Not recorded" />
+          </Field>
+          <Field label="Referred by" htmlFor="referredBy" hint="Client's name, if a referral">
+            <input id="referredBy" name="referredBy" className="field" defaultValue={client?.referredBy ?? ""} />
+          </Field>
+          <Field label="Client type" htmlFor="clientType" error={e.clientType}>
+            <Choice name="clientType" value={client?.clientType} options={CLIENT_TYPES} placeholder="Not recorded" />
+          </Field>
+          <Field label="Age group" htmlFor="ageBracket" error={e.ageBracket}>
+            <Choice name="ageBracket" value={client?.ageBracket} options={AGE_BRACKETS} placeholder="Not recorded" />
+          </Field>
+          <Field label="Suburb" htmlFor="suburb" hint="Left blank, it's read from the address">
+            <input id="suburb" name="suburb" className="field" defaultValue={client?.suburb ?? ""} />
+          </Field>
+          <Field label="Postcode" htmlFor="postcode" error={e.postcode}>
+            <input id="postcode" name="postcode" className="field" inputMode="numeric" maxLength={4} defaultValue={client?.postcode ?? ""} aria-invalid={!!e.postcode} />
+          </Field>
         </div>
       </Section>
       <div className="flex justify-end">

@@ -3,9 +3,9 @@ import type { MetadataRoute } from "next";
 /** Lets the app be added to a phone's home screen and open full-screen. */
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Landscape Tracker",
-    short_name: "Landscape",
-    description: "Jobs, receipts, profit and GST for a landscaping business",
+    name: "RootForce",
+    short_name: "RootForce",
+    description: "Jobs, receipts, profit, GST and customer analysis for RootForce",
     start_url: "/",
     display: "standalone",
     background_color: "#f2f2f7",

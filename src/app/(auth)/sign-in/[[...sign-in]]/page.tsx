@@ -8,7 +8,7 @@ export default function SignInPage() {
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center gap-6 bg-canvas px-4 py-10">
       <div className="text-center">
-        <h1 className="large-title">Landscape Tracker</h1>
+        <h1 className="large-title">RootForce</h1>
         <p className="mt-1 text-label-2">Jobs, receipts, profit and GST in one place.</p>
       </div>
       <SignIn />

@@ -85,7 +85,7 @@ export function Sidebar({ businessName, reviewCount, userSlot }: { businessName:
   );
 }
 
-const MORE_PATHS = ["/more", "/quotes", "/invoices", "/clients", "/receipts", "/reports", "/tax", "/insights", "/settings"];
+const MORE_PATHS = ["/more", "/quotes", "/invoices", "/clients", "/receipts", "/reports", "/tax", "/insights", "/analytics", "/settings"];
 
 export function TabBar({ reviewCount }: { reviewCount: number }) {
   const pathname = usePathname();
