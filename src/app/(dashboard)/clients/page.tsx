@@ -18,7 +18,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
   const [rows, ledger, analytics] = await Promise.all([
     db.query.clients.findMany({ where: eq(clients.orgId, org.id), orderBy: asc(clients.name) }),
     loadLedger(org.id),
-    loadAnalytics(org.id, org.gstRegistered),
+    loadAnalytics(org.id),
   ]);
 
   const paidBy = new Map<string, number>();

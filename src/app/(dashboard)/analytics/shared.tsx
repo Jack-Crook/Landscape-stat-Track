@@ -5,6 +5,7 @@ import type { CustomerStatus } from "@/lib/analytics/customers";
 
 export const ANALYSIS_TABS = [
   { value: "profit", label: "Profit", href: "/analytics/profit" },
+  { value: "pricing", label: "Prices", href: "/analytics/pricing" },
   { value: "win-chance", label: "Win chance", href: "/analytics/win-chance" },
   { value: "customers", label: "Customers", href: "/analytics/customers" },
   { value: "marketing", label: "Lead sources & areas", href: "/analytics/marketing" },

@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, desc, eq, ne } from "drizzle-orm";
 import { db } from "@/db";
-import { clients, jobCategories, jobs } from "@/db/schema";
+import { clients, jobCategories, jobs, quotes } from "@/db/schema";
 import { DEFAULT_JOB_CATEGORIES } from "@/lib/constants";
 
 export async function clientOptions(orgId: string) {
@@ -21,6 +21,14 @@ export async function jobCategoryOptions(orgId: string) {
   const names = new Set<string>(configured.length ? configured.map((c) => c.name) : DEFAULT_JOB_CATEGORIES);
   for (const u of used) if (u.name) names.add(u.name);
   return [...names].sort((a, b) => a.localeCompare(b));
+}
+
+/** Materials already typed on quotes, to pick from so the same one isn't spelt three ways. */
+export async function materialOptions(orgId: string) {
+  const rows = await db.selectDistinct({ name: quotes.material }).from(quotes).where(eq(quotes.orgId, orgId));
+  const names = new Map<string, string>();
+  for (const { name } of rows) if (name?.trim() && !names.has(name.trim().toLowerCase())) names.set(name.trim().toLowerCase(), name.trim());
+  return [...names.values()].sort((a, b) => a.localeCompare(b));
 }
 
 /** Open jobs (not paid) for linking receipts. Most recent first. */

@@ -5,16 +5,19 @@ import { Download } from "lucide-react";
 import { db } from "@/db";
 import { quotes } from "@/db/schema";
 import { getOrg } from "@/lib/auth";
-import { clientOptions, jobCategoryOptions } from "@/lib/data/lookups";
+import { clientOptions, jobCategoryOptions, materialOptions } from "@/lib/data/lookups";
 import { categoryMargins } from "@/lib/data/insights";
-import { loadWinModel } from "@/lib/data/analytics";
+import { workOf } from "@/lib/data/analytics";
+import { checkPrice } from "@/lib/data/price-check";
 import { parseStoredLines } from "@/lib/line-items";
+import { isUuid } from "@/lib/ids";
 import { toCents } from "@/lib/money";
-import { toDateInput } from "@/lib/periods";
-import { QUOTE_STATUS_LABELS, QUOTE_STATUS_TONES } from "@/lib/constants";
+import { isPastDay, toDateInput } from "@/lib/periods";
+import { QUOTE_STATUS_LABELS, QUOTE_STATUS_TONES, SITE_ACCESS, WORK_UNIT_LABELS } from "@/lib/constants";
 import { formatCents, formatDate, formatQuantity } from "@/lib/format";
 import { KeyValue, LinkButton, Notice, Page, PageHeader, Pill, Section } from "@/components/kit/ui";
 import { ConfirmSubmit, SubmitButton } from "@/components/kit/client";
+import { ChanceOfYes, PriceGuide } from "../price-guide";
 import { QuoteForm } from "../quote-form";
 import { convertQuoteToJob, deleteQuote, duplicateQuote, updateQuoteStatus } from "../actions";
 
@@ -28,6 +31,7 @@ export default async function QuotePage({
   const org = await getOrg();
   const { id } = await params;
   const { edit } = await searchParams;
+  if (!isUuid(id)) notFound();
   const quote = await db.query.quotes.findFirst({
     where: and(eq(quotes.id, id), eq(quotes.orgId, org.id)),
     with: { client: true, job: { columns: { id: true, name: true } } },
@@ -36,10 +40,11 @@ export default async function QuotePage({
   const lines = parseStoredLines(quote.lineItems);
 
   if (edit) {
-    const [clients, categories, margins] = await Promise.all([
+    const [clients, categories, margins, materials] = await Promise.all([
       clientOptions(org.id),
       jobCategoryOptions(org.id),
-      categoryMargins(org.id, org.gstRegistered),
+      categoryMargins(org.id),
+      materialOptions(org.id),
     ]);
     return (
       <Page>
@@ -50,6 +55,7 @@ export default async function QuotePage({
           categories={categories}
           gstRegistered={org.gstRegistered}
           categoryMargins={margins}
+          materials={materials}
         />
         <form action={deleteQuote} className="mt-8 flex justify-center">
           <input type="hidden" name="id" value={quote.id} />
@@ -59,9 +65,17 @@ export default async function QuotePage({
     );
   }
 
-  const { win, featuresFor } = ["draft", "sent"].includes(quote.status) && !quote.job ? await loadWinModel(org.id, org.gstRegistered) : { win: null, featuresFor: null };
-  const chance = win?.ok && featuresFor ? win.model.predict(featuresFor(quote)) : null;
-  const expired = quote.validUntil && quote.validUntil < new Date() && ["draft", "sent"].includes(quote.status);
+  const open = ["draft", "sent"].includes(quote.status) && !quote.job;
+  const check = open
+    ? await checkPrice(org.id, {
+        ...workOf(quote),
+        quoteId: quote.id,
+        clientId: quote.clientId,
+        price: toCents(quote.subtotal) / 100 || null,
+        cost: quote.estimatedCost ? toCents(quote.estimatedCost) / 100 : null,
+      })
+    : null;
+  const expired = isPastDay(quote.validUntil, new Date()) && ["draft", "sent"].includes(quote.status);
   const margin =
     quote.estimatedCost && toCents(quote.subtotal) > 0
       ? ((toCents(quote.subtotal) - toCents(quote.estimatedCost)) / toCents(quote.subtotal)) * 100
@@ -132,30 +146,19 @@ export default async function QuotePage({
         </Section>
       )}
 
-      {chance && (
-        <Section title="Chance of a yes" action={<a href="/analytics/win-chance">How it works</a>}>
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-            <div>
-              <div className={`text-[2rem] font-semibold leading-none tracking-[-0.02em] ${chance.probability >= 0.65 ? "text-good" : chance.probability < 0.35 ? "text-bad" : ""}`}>
-                {(chance.probability * 100).toFixed(0)}%
-              </div>
-              <div className="footnote mt-1 text-label-2">vs {(win!.ok ? win!.model.baseRate * 100 : 0).toFixed(0)}% on an average quote</div>
-            </div>
-            <ul className="min-w-[220px] flex-1 space-y-1 text-[14px]">
-              {chance.drivers
-                .filter((d) => Math.abs(d.points) >= 1)
-                .slice(0, 4)
-                .map((d) => (
-                  <li key={d.group} className="flex justify-between gap-3">
-                    <span className="truncate text-label-2">{d.label}</span>
-                    <span className={`num font-semibold ${d.points > 0 ? "text-good" : "text-bad"}`}>
-                      {d.points > 0 ? "+" : "−"}
-                      {Math.abs(d.points).toFixed(0)} pts
-                    </span>
-                  </li>
-                ))}
-            </ul>
-          </div>
+      {check?.chance && (
+        <Section title="Chance of a yes" action={<Link href="/analytics/win-chance">How it works</Link>}>
+          <ChanceOfYes check={check} />
+        </Section>
+      )}
+
+      {check?.estimate && (
+        <Section
+          title="Price guide"
+          action={<Link href="/analytics/pricing">How it works</Link>}
+          footer={quote.workSize ? undefined : "Add the size of the work to this quote for a closer price."}
+        >
+          <PriceGuide check={check} price={toCents(quote.subtotal) / 100} />
         </Section>
       )}
 
@@ -204,6 +207,9 @@ export default async function QuotePage({
           <KeyValue label="Valid until" value={formatDate(quote.validUntil)} />
           <KeyValue label="Expected costs" value={quote.estimatedCost ? formatCents(toCents(quote.estimatedCost)) : "—"} />
           <KeyValue label="Expected margin" value={margin == null ? "—" : `${margin.toFixed(0)}%`} tone={margin != null && margin < 15 ? "bad" : undefined} />
+          {quote.workSize && <KeyValue label="Size" value={`${formatQuantity(quote.workSize)} ${WORK_UNIT_LABELS[quote.workUnit ?? ""] ?? ""}${quote.workHeight ? ` × ${formatQuantity(quote.workHeight)} m high` : ""}`} />}
+          {quote.material && <KeyValue label="Main material" value={quote.material} />}
+          {quote.siteAccess && <KeyValue label="Site access" value={SITE_ACCESS.find((a) => a.key === quote.siteAccess)?.label ?? quote.siteAccess} />}
         </dl>
         {quote.notes && <p className="mt-4 whitespace-pre-wrap text-label-2">{quote.notes}</p>}
       </Section>

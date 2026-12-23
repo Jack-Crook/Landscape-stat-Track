@@ -22,9 +22,8 @@ import {
 } from "@/lib/actions";
 import { COST_TYPES, JOB_STATUSES } from "@/lib/constants";
 import { gstFromInclusive } from "@/lib/gst";
-import { fromCents } from "@/lib/money";
-import { addDays, addMonths } from "@/lib/periods";
-import { recomputeJobTotals } from "@/lib/data/jobs";
+import { fromCents, toCents } from "@/lib/money";
+import { bookNextVisit, onlyDeposits, recomputeJobTotals } from "@/lib/data/jobs";
 import { createInvoice, lineItemsForJob } from "@/lib/data/invoices";
 import { ownsClient } from "@/lib/data/ownership";
 
@@ -106,16 +105,10 @@ export async function deleteJob(formData: FormData) {
   redirect("/jobs");
 }
 
-function nextOccurrence(from: Date, interval: string) {
-  if (interval === "weekly") return addDays(from, 7);
-  if (interval === "fortnightly") return addDays(from, 14);
-  return addMonths(from, 1);
-}
-
 /**
  * Moves a job along quoted → in progress → completed → invoiced → paid.
- * - completed: stamps completedAt; a recurring job books its next visit.
- * - invoiced: raises an invoice if the job doesn't have one.
+ * - completed (or skipping straight past it): stamps completedAt; a recurring job books its next visit.
+ * - invoiced: raises an invoice if the job doesn't have one, or for the balance after a deposit.
  * - paid: marks the job's open invoices paid (or creates a paid one).
  */
 export async function updateJobStatus(formData: FormData) {
@@ -130,19 +123,29 @@ export async function updateJobStatus(formData: FormData) {
 
   await db.transaction(async (tx) => {
     const now = new Date();
+    const finished = status !== "quoted" && status !== "in_progress";
     await tx
       .update(jobs)
-      .set({ status, updatedAt: now, completedAt: status === "completed" ? job.completedAt ?? now : job.completedAt })
+      .set({ status, updatedAt: now, completedAt: finished ? job.completedAt ?? now : null })
       .where(eq(jobs.id, jobId));
 
     const jobInvoices = await tx.select().from(invoices).where(and(eq(invoices.jobId, jobId), inArray(invoices.status, ["draft", "sent", "paid"])));
 
+    // With only a deposit billed, the next invoice is for the rest.
+    const issued = jobInvoices.filter((i) => i.status !== "draft");
+    const owesBalance = issued.length > 0 && issued.length === jobInvoices.length && onlyDeposits(job, issued);
+    const lines = async () => {
+      if (!owesBalance) return lineItemsForJob(tx, job, org.gstRegistered);
+      const left = toCents(job.quotedPrice) - issued.reduce((s, i) => s + toCents(i.total), 0);
+      return [{ description: `${job.name}: balance`, quantity: 1, unitPrice: (org.gstRegistered ? left - Math.round(left / 11) : left) / 100 }];
+    };
+
     if (status === "invoiced") {
-      if (jobInvoices.length === 0) {
+      if (jobInvoices.length === 0 || owesBalance) {
         await createInvoice(tx, org, {
           jobId,
           clientId: job.clientId,
-          lineItems: await lineItemsForJob(tx, job, org.gstRegistered),
+          lineItems: await lines(),
           status: "sent",
         });
       } else {
@@ -152,11 +155,11 @@ export async function updateJobStatus(formData: FormData) {
 
     if (status === "paid") {
       const open = jobInvoices.filter((i) => i.status !== "paid");
-      if (jobInvoices.length === 0) {
+      if (jobInvoices.length === 0 || owesBalance) {
         await createInvoice(tx, org, {
           jobId,
           clientId: job.clientId,
-          lineItems: await lineItemsForJob(tx, job, org.gstRegistered),
+          lineItems: await lines(),
           status: "paid",
           paidAt: now,
         });
@@ -169,29 +172,7 @@ export async function updateJobStatus(formData: FormData) {
       }
     }
 
-    // Recurring: completing a visit books the next one (once).
-    if (status === "completed" && job.isRecurring && job.recurrenceInterval) {
-      const existing = await tx.query.jobs.findFirst({ where: eq(jobs.parentJobId, job.id) });
-      if (!existing) {
-        const base = job.startDate ?? now;
-        const next = nextOccurrence(base, job.recurrenceInterval);
-        await tx.insert(jobs).values({
-          orgId: org.id,
-          clientId: job.clientId,
-          name: job.name,
-          description: job.description,
-          category: job.category,
-          siteAddress: job.siteAddress,
-          quotedPrice: job.quotedPrice,
-          estimatedCost: job.estimatedCost,
-          status: "quoted",
-          startDate: next,
-          isRecurring: true,
-          recurrenceInterval: job.recurrenceInterval,
-          parentJobId: job.id,
-        });
-      }
-    }
+    if (finished) await bookNextVisit(job, tx);
   });
 
   await recomputeJobTotals(jobId);
@@ -287,7 +268,11 @@ export async function linkReceipt(formData: FormData) {
   const jobId = String(formData.get("jobId") ?? "");
   const receiptId = String(formData.get("receiptId") ?? "");
   if (!receiptId || !(await ownedJob(orgId, jobId))) return;
+  const receipt = await db.query.receipts.findFirst({ where: and(eq(receipts.id, receiptId), eq(receipts.orgId, orgId)), columns: { jobId: true } });
+  if (!receipt) return;
   await db.update(receipts).set({ jobId, updatedAt: new Date() }).where(and(eq(receipts.id, receiptId), eq(receipts.orgId, orgId)));
+  // Moving it off another job takes its cost off that one too.
+  if (receipt.jobId && receipt.jobId !== jobId) await recomputeJobTotals(receipt.jobId);
   await recomputeJobTotals(jobId);
   revalidatePath(`/jobs/${jobId}`);
 }
@@ -296,6 +281,7 @@ export async function unlinkReceipt(formData: FormData) {
   const { orgId } = await requireOrg();
   const jobId = String(formData.get("jobId") ?? "");
   const receiptId = String(formData.get("receiptId") ?? "");
+  if (!(await ownedJob(orgId, jobId))) return;
   await db.update(receipts).set({ jobId: null, updatedAt: new Date() }).where(and(eq(receipts.id, receiptId), eq(receipts.orgId, orgId), eq(receipts.jobId, jobId)));
   await recomputeJobTotals(jobId);
   revalidatePath(`/jobs/${jobId}`);

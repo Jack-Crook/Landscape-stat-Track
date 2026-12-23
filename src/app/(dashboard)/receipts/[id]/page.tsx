@@ -7,6 +7,7 @@ import { getOrg } from "@/lib/auth";
 import { scannerMode } from "@/lib/env";
 import { allJobOptions } from "@/lib/data/lookups";
 import { findDuplicate } from "@/lib/data/receipts";
+import { isUuid } from "@/lib/ids";
 import { toDateInput } from "@/lib/periods";
 import { formatAbn, isValidAbn } from "@/lib/gst";
 import { Notice, Page, PageHeader, Pill } from "@/components/kit/ui";
@@ -19,6 +20,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
   const org = await getOrg();
   const { id } = await params;
   const { saved } = await searchParams;
+  if (!isUuid(id)) notFound();
   const receipt = await db.query.receipts.findFirst({
     where: and(eq(receipts.id, id), eq(receipts.orgId, org.id)),
     with: { items: { orderBy: asc(receiptItems.position) }, file: { columns: { id: true, mimeType: true } } },

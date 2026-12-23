@@ -13,7 +13,7 @@ export const metadata = { title: "Profit analysis" };
 
 export default async function ProfitAnalysisPage() {
   const org = await getOrg();
-  const a = await loadAnalytics(org.id, org.gstRegistered);
+  const a = await loadAnalytics(org.id);
   const jobs = a.jobStats;
 
   if (jobs.length < 3) {

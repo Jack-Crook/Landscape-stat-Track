@@ -9,7 +9,7 @@ import { seriesByRange, summarisePeriod } from "@/lib/finance";
 import { estimateIncomeTax } from "@/lib/tax";
 import { formatCents, formatCentsWhole, formatDate, formatDateShort, formatPercent } from "@/lib/format";
 import { toCents } from "@/lib/money";
-import { addDays, currentBasPeriod, daysBetween, fyLabel, fyRange, fyStartYear, lastMonths, monthRange } from "@/lib/periods";
+import { addDays, currentBasPeriod, daysBetween, fyLabel, fyRange, fyStartYear, isPastDay, lastMonths, monthRange } from "@/lib/periods";
 import { JOB_STATUS_LABELS, JOB_STATUS_TONES } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 import { IconBadge, LinkButton, Money, Page, Pill, Row, Section, StatTile } from "@/components/kit/ui";
@@ -40,7 +40,7 @@ export default async function HomePage() {
   const tax = estimateIncomeTax({ businessProfit: year.profit / 100, otherIncome: Number(org.otherIncome), entityType: org.entityType, fyStartYear: fy });
 
   const unpaid = ledger.invoices.filter((i) => i.status === "sent");
-  const overdue = unpaid.filter((i) => i.dueDate && i.dueDate < now);
+  const overdue = unpaid.filter((i) => isPastDay(i.dueDate, now));
 
   const [[{ value: reviewCount }], staleQuotes, toInvoice, upcoming, recentReceipts] = await Promise.all([
     db.select({ value: count() }).from(receipts).where(and(eq(receipts.orgId, org.id), eq(receipts.status, "needs_review"))),

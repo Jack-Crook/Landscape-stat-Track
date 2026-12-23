@@ -7,12 +7,13 @@ import { redirect } from "next/navigation";
 import { db } from "@/db";
 import { jobs, quotes } from "@/db/schema";
 import { getOrg, requireOrg } from "@/lib/auth";
-import { formObject, invalid, optionalDate, optionalMoney, optionalText, optionalUuid, requiredText, type FormState } from "@/lib/actions";
-import { QUOTE_STATUSES } from "@/lib/constants";
+import { emptyToUndefined, formObject, invalid, optionalDate, optionalMoney, optionalNumber, optionalText, optionalUuid, requiredText, type FormState } from "@/lib/actions";
+import { QUOTE_STATUSES, SITE_ACCESS_KEYS, WORK_UNIT_KEYS } from "@/lib/constants";
 import { lineItemsField } from "@/lib/line-items";
 import { ownsClient } from "@/lib/data/ownership";
 import { lineItemTotals } from "@/lib/gst";
 import { fromCents } from "@/lib/money";
+import { addDays } from "@/lib/periods";
 import { nextQuoteNumber } from "@/lib/data/invoices";
 import { recomputeJobTotals } from "@/lib/data/jobs";
 
@@ -23,6 +24,11 @@ const quoteSchema = z.object({
   validUntil: optionalDate,
   notes: optionalText,
   estimatedCost: optionalMoney,
+  workSize: optionalNumber.refine((n) => !n || n < 1_000_000, "That's too big"),
+  workUnit: z.preprocess(emptyToUndefined, z.enum(WORK_UNIT_KEYS).optional()),
+  workHeight: optionalNumber.refine((n) => !n || n < 100, "Enter the height in metres"),
+  material: optionalText,
+  siteAccess: z.preprocess(emptyToUndefined, z.enum(SITE_ACCESS_KEYS).optional()),
   lineItems: lineItemsField,
 });
 
@@ -41,6 +47,12 @@ export async function saveQuote(_prev: FormState, formData: FormData): Promise<F
     validUntil: d.validUntil ?? null,
     notes: d.notes ?? null,
     estimatedCost: d.estimatedCost == null ? null : fromCents(d.estimatedCost),
+    workSize: d.workSize ? String(d.workSize) : null,
+    // The unit always has a choice picked, so it only means something with a size.
+    workUnit: d.workSize ? d.workUnit ?? null : null,
+    workHeight: d.workHeight ? String(d.workHeight) : null,
+    material: d.material ?? null,
+    siteAccess: d.siteAccess ?? null,
     lineItems: JSON.stringify(d.lineItems),
     subtotal: fromCents(totals.subtotal),
     gstAmount: fromCents(totals.gst),
@@ -73,7 +85,10 @@ export async function updateQuoteStatus(formData: FormData) {
   if (!parsed.success) return;
   const now = new Date();
   const patch: Partial<typeof quotes.$inferInsert> = { status: parsed.data.status, updatedAt: now };
-  if (parsed.data.status === "sent") patch.sentAt = now;
+  if (parsed.data.status === "sent") {
+    patch.sentAt = now;
+    patch.respondedAt = null;
+  }
   if (["accepted", "declined", "no_response"].includes(parsed.data.status)) patch.respondedAt = now;
   if (parsed.data.status === "draft") {
     patch.sentAt = null;
@@ -97,6 +112,9 @@ export async function convertQuoteToJob(formData: FormData) {
   if (quote.jobId) redirect(`/jobs/${quote.jobId}`);
 
   const jobId = await db.transaction(async (tx) => {
+    // Lock the quote so a double tap can't make two jobs.
+    const [locked] = await tx.select({ jobId: quotes.jobId }).from(quotes).where(eq(quotes.id, quoteId)).for("update");
+    if (locked?.jobId) return locked.jobId;
     const [job] = await tx
       .insert(jobs)
       .values({
@@ -139,11 +157,17 @@ export async function duplicateQuote(formData: FormData) {
         title: `${q.title} (copy)`,
         category: q.category,
         estimatedCost: q.estimatedCost,
+        workSize: q.workSize,
+        workUnit: q.workUnit,
+        workHeight: q.workHeight,
+        material: q.material,
+        siteAccess: q.siteAccess,
         lineItems: q.lineItems,
         subtotal: q.subtotal,
         gstAmount: q.gstAmount,
         total: q.total,
         notes: q.notes,
+        validUntil: addDays(new Date(), 30),
       })
       .returning({ id: quotes.id });
     return row.id;

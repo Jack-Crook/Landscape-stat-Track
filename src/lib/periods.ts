@@ -125,6 +125,11 @@ export function inRange(d: Date | null | undefined, r: { start: Date; end: Date 
   return !!d && d >= r.start && d < r.end;
 }
 
+/** True once the whole day has passed: something due today isn't late yet. */
+export function isPastDay(d: Date | null | undefined, now: Date): boolean {
+  return !!d && d < new Date(now.getFullYear(), now.getMonth(), now.getDate());
+}
+
 export function daysBetween(a: Date, b: Date): number {
   return Math.round((b.getTime() - a.getTime()) / 86_400_000);
 }

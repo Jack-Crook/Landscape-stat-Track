@@ -6,6 +6,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { extractReceipt, ScanError, SUPPORTED_SCAN_TYPES } from "@/lib/receipts/extract";
 import { normalizeExtraction } from "@/lib/receipts/normalize";
 import { findDuplicate, insertDraftReceipt } from "@/lib/data/receipts";
+import { isUuid } from "@/lib/ids";
 import { fromCents } from "@/lib/money";
 
 // Claude reads a receipt in ~5–20s; leave room for slow PDFs.
@@ -43,7 +44,7 @@ export async function POST(req: Request) {
 
   let jobId: string | null = null;
   const rawJob = form.get("jobId");
-  if (typeof rawJob === "string" && rawJob) {
+  if (isUuid(rawJob)) {
     const job = await db.query.jobs.findFirst({ where: and(eq(jobs.id, rawJob), eq(jobs.orgId, orgId)), columns: { id: true } });
     jobId = job?.id ?? null;
   }

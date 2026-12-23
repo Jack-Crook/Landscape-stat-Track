@@ -5,8 +5,9 @@ import { db } from "@/db";
 import { clients, invoices, jobs, quotes } from "@/db/schema";
 import { getOrg } from "@/lib/auth";
 import { median } from "@/lib/finance";
+import { isUuid } from "@/lib/ids";
 import { toCents } from "@/lib/money";
-import { daysBetween } from "@/lib/periods";
+import { daysBetween, isPastDay } from "@/lib/periods";
 import { formatCents, formatDate } from "@/lib/format";
 import { loadAnalytics } from "@/lib/data/analytics";
 import { areaOf } from "@/lib/analytics/area";
@@ -38,6 +39,7 @@ export default async function ClientPage({
   const org = await getOrg();
   const { id } = await params;
   const { edit } = await searchParams;
+  if (!isUuid(id)) notFound();
   const client = await db.query.clients.findFirst({ where: and(eq(clients.id, id), eq(clients.orgId, org.id)) });
   if (!client) notFound();
 
@@ -59,7 +61,7 @@ export default async function ClientPage({
     db.query.jobs.findMany({ where: and(eq(jobs.orgId, org.id), eq(jobs.clientId, id)), orderBy: desc(jobs.createdAt) }),
     db.query.invoices.findMany({ where: and(eq(invoices.orgId, org.id), eq(invoices.clientId, id)), orderBy: desc(invoices.issueDate) }),
     db.query.quotes.findMany({ where: and(eq(quotes.orgId, org.id), eq(quotes.clientId, id)), orderBy: desc(quotes.createdAt) }),
-    loadAnalytics(org.id, org.gstRegistered),
+    loadAnalytics(org.id),
   ]);
   const score = analytics.customerById.get(id);
   const area = areaOf(client);
@@ -68,7 +70,7 @@ export default async function ClientPage({
   const lifetime = paid.reduce((s, i) => s + toCents(i.total), 0);
   const owing = clientInvoices.filter((i) => i.status === "sent").reduce((s, i) => s + toCents(i.total), 0);
   const now = new Date();
-  const overdue = clientInvoices.filter((i) => i.status === "sent" && i.dueDate && i.dueDate < now);
+  const overdue = clientInvoices.filter((i) => i.status === "sent" && isPastDay(i.dueDate, now));
   const daysToPay = median(paid.filter((i) => i.paidAt).map((i) => daysBetween(i.issueDate, i.paidAt!)));
   const profit = clientJobs.reduce((s, j) => s + toCents(j.profit), 0);
   const decided = clientQuotes.filter((q) => ["accepted", "declined", "no_response"].includes(q.status));

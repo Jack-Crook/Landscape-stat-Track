@@ -7,6 +7,7 @@ import { redirect } from "next/navigation";
 import { db } from "@/db";
 import { clients } from "@/db/schema";
 import { requireOrg } from "@/lib/auth";
+import { safeReturnTo } from "@/lib/ids";
 import { checkbox, formObject, invalid, optionalText, requiredText, type FormState } from "@/lib/actions";
 import { AGE_BRACKETS, CLIENT_TYPES, LEAD_SOURCES } from "@/lib/constants";
 import { parseAuAddress } from "@/lib/analytics/area";
@@ -68,8 +69,9 @@ export async function saveClient(_prev: FormState, formData: FormData): Promise<
   }
 
   revalidatePath("/clients");
-  const returnTo = formData.get("returnTo");
-  redirect(typeof returnTo === "string" && returnTo.startsWith("/") ? returnTo : `/clients/${clientId}`);
+  // Back to the form they came from, with the new client already picked.
+  const returnTo = safeReturnTo(formData.get("returnTo"));
+  redirect(returnTo ? `${returnTo}${returnTo.includes("?") ? "&" : "?"}clientId=${clientId}` : `/clients/${clientId}`);
 }
 
 export async function deleteClient(formData: FormData) {

@@ -1,5 +1,5 @@
 import { getOrg } from "@/lib/auth";
-import { clientOptions, jobCategoryOptions } from "@/lib/data/lookups";
+import { clientOptions, jobCategoryOptions, materialOptions } from "@/lib/data/lookups";
 import { categoryMargins } from "@/lib/data/insights";
 import { addDays, toDateInput } from "@/lib/periods";
 import { Page, PageHeader } from "@/components/kit/ui";
@@ -10,10 +10,11 @@ export const metadata = { title: "New quote" };
 export default async function NewQuotePage({ searchParams }: { searchParams: Promise<{ clientId?: string }> }) {
   const org = await getOrg();
   const { clientId } = await searchParams;
-  const [clients, categories, margins] = await Promise.all([
+  const [clients, categories, margins, materials] = await Promise.all([
     clientOptions(org.id),
     jobCategoryOptions(org.id),
-    categoryMargins(org.id, org.gstRegistered),
+    categoryMargins(org.id),
+    materialOptions(org.id),
   ]);
   return (
     <Page>
@@ -24,6 +25,7 @@ export default async function NewQuotePage({ searchParams }: { searchParams: Pro
         categories={categories}
         gstRegistered={org.gstRegistered}
         categoryMargins={margins}
+        materials={materials}
       />
     </Page>
   );

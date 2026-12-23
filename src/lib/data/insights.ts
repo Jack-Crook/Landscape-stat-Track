@@ -4,27 +4,31 @@ import { db } from "@/db";
 import { clients, jobs, quotes } from "@/db/schema";
 import { median } from "@/lib/finance";
 import { toCents } from "@/lib/money";
-import { daysBetween } from "@/lib/periods";
+import { daysBetween, isPastDay } from "@/lib/periods";
 import type { Ledger } from "./ledger";
 
 type JobRow = typeof jobs.$inferSelect;
 
-function revenueOf(job: JobRow, gstRegistered: boolean) {
-  const price = toCents(job.quotedPrice);
-  return gstRegistered ? price - Math.round(price / 11) : price;
+/**
+ * What the job brought in, ex GST. `profit` is worked out from the invoices when there are
+ * any, so revenue has to come from the same place: using the quoted price here gave wrong
+ * margins (over 100% even) whenever a job was invoiced for something else.
+ */
+function revenueOf(job: JobRow) {
+  return toCents(job.profit) + toCents(job.actualCost);
 }
 
 /** Jobs that are done enough to judge (completed, invoiced or paid) and have a price. */
 function finishedJobs(rows: JobRow[]) {
-  return rows.filter((j) => ["completed", "invoiced", "paid"].includes(j.status) && j.quotedPrice != null && j.profit != null);
+  return rows.filter((j) => ["completed", "invoiced", "paid"].includes(j.status) && j.profit != null);
 }
 
 /** Median margin % per job category, for the quote pricing helper. */
-export async function categoryMargins(orgId: string, gstRegistered: boolean): Promise<Record<string, number>> {
+export async function categoryMargins(orgId: string): Promise<Record<string, number>> {
   const rows = finishedJobs(await db.select().from(jobs).where(eq(jobs.orgId, orgId)));
   const by = new Map<string, number[]>();
   for (const j of rows) {
-    const rev = revenueOf(j, gstRegistered);
+    const rev = revenueOf(j);
     if (!j.category || rev <= 0) continue;
     by.set(j.category, [...(by.get(j.category) ?? []), (toCents(j.profit) / rev) * 100]);
   }
@@ -64,7 +68,7 @@ export async function loadInsights(orgId: string, gstRegistered: boolean, ledger
   for (const j of finished) {
     const c = cat(j.category);
     c.jobs++;
-    c.revenue += revenueOf(j, gstRegistered);
+    c.revenue += revenueOf(j);
     c.profit += toCents(j.profit);
     const hours = Number(j.hoursWorked ?? 0);
     if (hours > 0) {
@@ -143,7 +147,7 @@ export async function loadInsights(orgId: string, gstRegistered: boolean, ledger
       if (inv.paidAt) c.days.push(daysBetween(inv.issueDate, inv.paidAt));
     } else {
       c.owing += toCents(inv.total);
-      if (inv.dueDate && inv.dueDate < now) c.overdue += toCents(inv.total);
+      if (isPastDay(inv.dueDate, now)) c.overdue += toCents(inv.total);
     }
     cv.set(inv.clientId, c);
   }

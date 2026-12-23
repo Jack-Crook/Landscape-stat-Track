@@ -69,7 +69,8 @@ export function Section({
   flush?: boolean;
 }) {
   return (
-    <section className={cn("mb-7", className)}>
+    // min-w-0: in a grid, a wide table should scroll inside its card, not widen the page.
+    <section className={cn("mb-7 min-w-0", className)}>
       {(title || action) && (
         <div className="mb-2 flex items-baseline justify-between gap-3 px-1">
           {title && <h2 className="headline">{title}</h2>}

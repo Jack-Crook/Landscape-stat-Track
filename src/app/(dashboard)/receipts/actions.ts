@@ -220,6 +220,8 @@ export async function rescanReceipt(_prev: FormState, formData: FormData): Promi
   } catch (err) {
     return { ok: false, message: err instanceof ScanError ? err.message : "Couldn't read it. Try again." };
   }
+  // It's back in review, so it stops counting towards its job until confirmed.
+  if (r.jobId) await recomputeJobTotals(r.jobId);
   revalidatePath(`/receipts/${id}`);
   redirect(`/receipts/${id}`);
 }

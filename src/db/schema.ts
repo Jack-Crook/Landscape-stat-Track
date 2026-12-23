@@ -242,6 +242,17 @@ export const quotes = pgTable(
     /** Your expected costs for the work (GST-exclusive), copied to the job on convert. */
     estimatedCost: numeric("estimated_cost", { precision: 10, scale: 2 }),
     lineItems: text("line_items").notNull().default("[]"), // JSON array stored as text
+    // The work itself (all optional): what the price model learns from. Keys live in src/lib/constants.ts.
+    /** How big, in workUnit: 12 (m of wall), 40 (m2 of paving). */
+    workSize: numeric("work_size", { precision: 10, scale: 2 }),
+    /** WORK_UNITS key. */
+    workUnit: text("work_unit"),
+    /** Metres, for walls, hedges and fences. */
+    workHeight: numeric("work_height", { precision: 6, scale: 2 }),
+    /** Main material, free text: "Sandstone", "Treated pine sleeper". */
+    material: text("material"),
+    /** SITE_ACCESS key. */
+    siteAccess: text("site_access"),
     subtotal: numeric("subtotal", { precision: 10, scale: 2 }).notNull(),
     gstAmount: numeric("gst_amount", { precision: 10, scale: 2 }).notNull(),
     total: numeric("total", { precision: 10, scale: 2 }).notNull(),

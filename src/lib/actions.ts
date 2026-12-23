@@ -66,7 +66,7 @@ export const requiredDate = z.string({ error: "Pick a date" }).transform((v, ctx
 });
 
 export const optionalNumber = z.preprocess(
-  emptyToUndefined,
+  (v) => emptyToUndefined(typeof v === "string" ? v.replace(/,/g, "") : v),
   z.coerce.number({ error: "Enter a number" }).nonnegative("Can't be negative").optional()
 );
 

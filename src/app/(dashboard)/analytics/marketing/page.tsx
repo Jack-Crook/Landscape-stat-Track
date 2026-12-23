@@ -20,7 +20,7 @@ export default async function MarketingPage({ searchParams }: { searchParams: Pr
   const org = await getOrg();
   const { by } = await searchParams;
   const dim = DIMENSIONS.find((d) => d.key === by) ?? DIMENSIONS[0];
-  const a = await loadAnalytics(org.id, org.gstRegistered);
+  const a = await loadAnalytics(org.id);
   const rows = a.breakdowns[dim.key];
   const recorded = a.recorded[RECORDED_KEY[dim.key]];
 

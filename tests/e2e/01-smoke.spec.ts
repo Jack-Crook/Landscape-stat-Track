@@ -14,6 +14,7 @@ const PAGES: [string, RegExp][] = [
   ["/tax", /Tax & GST/],
   ["/insights", /Insights/],
   ["/analytics/profit", /Profit analysis/],
+  ["/analytics/pricing", /Price guide/],
   ["/analytics/win-chance", /Win chance/],
   ["/analytics/customers", /Customer scores/],
   ["/analytics/marketing", /Lead sources & areas/],

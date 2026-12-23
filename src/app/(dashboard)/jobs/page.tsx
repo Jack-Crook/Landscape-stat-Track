@@ -62,7 +62,8 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
           {rows.map(({ job, clientName }) => {
             const price = job.quotedPrice ? toCents(job.quotedPrice) : null;
             const profit = job.profit != null ? toCents(job.profit) : null;
-            const revenue = price == null ? null : org.gstRegistered ? price - Math.round(price / 11) : price;
+            // Same source as the profit beside it, which follows the invoices once there are any.
+            const revenue = profit == null ? null : profit + toCents(job.actualCost);
             const margin = profit != null && revenue ? (profit / revenue) * 100 : null;
             return (
               <Row

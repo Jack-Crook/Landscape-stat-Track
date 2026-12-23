@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { db } from "@/db";
 import { files, jobPhotos, jobs } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
+import { isUuid } from "@/lib/ids";
 
 const TYPES = ["before", "progress", "after"] as const;
 const MAX_BYTES = 8 * 1024 * 1024;
@@ -12,6 +13,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   const current = await getCurrentUser();
   if (!current) return Response.json({ error: "Sign in again." }, { status: 401 });
   const { id } = await ctx.params;
+  if (!isUuid(id)) return Response.json({ error: "Job not found." }, { status: 404 });
   const job = await db.query.jobs.findFirst({ where: and(eq(jobs.id, id), eq(jobs.orgId, current.orgId)), columns: { id: true } });
   if (!job) return Response.json({ error: "Job not found." }, { status: 404 });
 

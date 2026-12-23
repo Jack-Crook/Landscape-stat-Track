@@ -10,6 +10,7 @@ import { scoreCustomers, type CustomerScore } from "@/lib/analytics/customers";
 import { trainWinModel } from "@/lib/analytics/win-model";
 import type { Example, FeatureSpec, Features } from "@/lib/analytics/logistic";
 import type { JobStat } from "@/lib/analytics/profit";
+import { fitPriceModel, usesOf, type PriceEstimate, type PriceRow, type Work } from "@/lib/analytics/price-model";
 import { wilson } from "@/lib/analytics/stats";
 
 const FINISHED = ["completed", "invoiced", "paid"];
@@ -20,6 +21,7 @@ export const SEASONS: Record<number, string> = { 11: "Summer", 0: "Summer", 1: "
 export const WIN_FEATURES: FeatureSpec[] = [
   { key: "category", label: "Kind of work", kind: "category" },
   { key: "logPrice", label: "Quote size", kind: "number" },
+  { key: "relPrice", label: "Price against your usual", kind: "number" },
   { key: "marginPct", label: "Your margin on the quote", kind: "number" },
   { key: "leadSource", label: "Found you through", kind: "category", levelLabel: (l) => LEAD_SOURCE_LABELS[l] ?? l },
   { key: "clientType", label: "Client type", kind: "category", levelLabel: (l) => CLIENT_TYPE_LABELS[l] ?? l },
@@ -47,13 +49,22 @@ function clientDims(c: Client | undefined): Record<DimensionKey, string | null> 
   };
 }
 
-export function quoteFeatures(q: Quote, client: Client | undefined, hadPriorWork: boolean): Features {
+type Quoted = Pick<Quote, "category" | "subtotal" | "estimatedCost" | "sentAt" | "createdAt">;
+
+/**
+ * `usual` is what he'd normally charge for this work (dollars), when its size is known. Then
+ * "quote size" means the size of the job, and how dear it is sits in its own feature. Without a
+ * size the two can't be told apart, so the price alone stands for both.
+ */
+export function quoteFeatures(q: Quoted, client: Client | undefined, hadPriorWork: boolean, usual: number | null = null): Features {
   const sub = toCents(q.subtotal);
   const est = q.estimatedCost != null ? toCents(q.estimatedCost) : null;
   const when = q.sentAt ?? q.createdAt;
   return {
     category: q.category,
-    logPrice: sub > 0 ? Math.log10(sub / 100) : null,
+    logPrice: usual ? Math.log10(usual) : sub > 0 ? Math.log10(sub / 100) : null,
+    // Capped: beyond this it's a typo or a different job, not a price.
+    relPrice: usual && sub > 0 ? Math.max(-60, Math.min(100, (sub / 100 / usual - 1) * 100)) : null,
     marginPct: est != null && sub > 0 ? ((sub - est) / sub) * 100 : null,
     ...clientDims(client),
     returning: client ? (hadPriorWork ? "yes" : "no") : null,
@@ -62,7 +73,7 @@ export function quoteFeatures(q: Quote, client: Client | undefined, hadPriorWork
 }
 
 /** Everything the analysis pages need, loaded once per request. */
-export const loadAnalytics = cache(async (orgId: string, gstRegistered: boolean) => {
+export const loadAnalytics = cache(async (orgId: string) => {
   const [jobRows, quoteRows, clientRows, invoiceRows, miles] = await Promise.all([
     db.select().from(jobs).where(eq(jobs.orgId, orgId)),
     db.select().from(quotes).where(eq(quotes.orgId, orgId)),
@@ -72,23 +83,20 @@ export const loadAnalytics = cache(async (orgId: string, gstRegistered: boolean)
   ]);
   const now = new Date();
   const clientById = new Map(clientRows.map((c) => [c.id, c]));
-  const revenueOf = (price: string | null) => {
-    const p = toCents(price);
-    return gstRegistered ? p - Math.round(p / 11) : p;
-  };
   const jobDate = (j: (typeof jobRows)[number]) => j.completedAt ?? j.startDate ?? j.createdAt;
 
   const kmByJob = new Map<string, number>();
   for (const m of miles) kmByJob.set(m.jobId, (kmByJob.get(m.jobId) ?? 0) + Number(m.km));
 
   // ── Finished jobs ──
-  const finished = jobRows.filter((j) => FINISHED.includes(j.status) && j.quotedPrice != null && j.profit != null);
+  const finished = jobRows.filter((j) => FINISHED.includes(j.status) && j.profit != null);
   const jobStats: (JobStat & { clientId: string | null; km: number })[] = finished.map((j) => ({
     id: j.id,
     name: j.name,
     category: j.category || "Uncategorised",
     date: jobDate(j),
-    revenue: revenueOf(j.quotedPrice),
+    // Profit follows the invoices once there are any, so revenue has to as well.
+    revenue: toCents(j.profit) + toCents(j.actualCost),
     profit: toCents(j.profit),
     hours: j.hoursWorked != null && Number(j.hoursWorked) > 0 ? Number(j.hoursWorked) : null,
     clientId: j.clientId,
@@ -204,15 +212,55 @@ export const loadAnalytics = cache(async (orgId: string, gstRegistered: boolean)
 
 export type Analytics = Awaited<ReturnType<typeof loadAnalytics>>;
 
-/** Trains the win-chance model on decided quotes and scores the open ones. Separate so pages that don't need it skip the fit. */
-export const loadWinModel = cache(async (orgId: string, gstRegistered: boolean) => {
-  const { quoteRows, decided, clientById, jobsByClient } = await loadAnalytics(orgId, gstRegistered);
-  const hadPriorWork = (q: Quote) => {
-    if (!q.clientId) return false;
-    const when = (q.sentAt ?? q.createdAt).getTime();
-    return (jobsByClient.get(q.clientId) ?? []).some((j) => j.id !== q.jobId && (j.startDate ?? j.createdAt).getTime() < when);
+export const workOf = (q: Pick<Quote, "category" | "workSize" | "workUnit" | "workHeight" | "material" | "siteAccess">): Work => ({
+  category: q.category,
+  size: q.workSize == null ? null : Number(q.workSize),
+  unit: q.workUnit,
+  height: q.workHeight == null ? null : Number(q.workHeight),
+  material: q.material,
+  access: q.siteAccess,
+});
+
+/** The price model over every quote that has gone out, won or lost: both are prices he chose. */
+export const loadPriceModel = cache(async (orgId: string) => {
+  const { quoteRows, now } = await loadAnalytics(orgId);
+  const rows: PriceRow[] = quoteRows
+    .filter((q) => q.status !== "draft" && toCents(q.subtotal) > 0 && q.category?.trim())
+    .map((q) => ({ ...workOf(q), id: q.id, price: toCents(q.subtotal) / 100, date: (q.sentAt ?? q.createdAt).getTime() }));
+  /** Learned from quotes that say how big the work was. */
+  const sized = fitPriceModel(rows, now.getTime());
+
+  const fits = new Map<string, ReturnType<typeof fitPriceModel>>();
+  /** Prices a piece of work from what's known about it, leaving out the quote being priced. */
+  const estimate = (work: Work, exceptId?: string | null): PriceEstimate | null => {
+    const uses = usesOf(work);
+    const key = JSON.stringify([uses, exceptId ?? null]);
+    if (!fits.has(key)) fits.set(key, fitPriceModel(exceptId ? rows.filter((r) => r.id !== exceptId) : rows, now.getTime(), uses));
+    const answer = fits.get(key)?.estimate(work) ?? null;
+    if (!uses.size || (answer && !answer.ignored.includes("size"))) return answer;
+    // No past quote of this kind says how big it was in this unit, so go by the rest.
+    const rough = estimate({ ...work, size: null }, exceptId);
+    return rough && { ...rough, ignored: ["size", ...rough.ignored] };
   };
-  const featuresFor = (q: Quote) => quoteFeatures(q, q.clientId ? clientById.get(q.clientId) : undefined, hadPriorWork(q));
+  /** His usual price, only when it's really about this work: the size is known and compared with others like it. */
+  const usual = (work: Work, exceptId?: string | null) => {
+    if (!usesOf(work).size) return null;
+    const e = estimate(work, exceptId);
+    return e && !e.ignored.includes("size") ? e.price : null;
+  };
+  return { rows, model: sized ?? fitPriceModel(rows, now.getTime(), { size: false, height: true, material: true, access: true }), estimate, usual };
+});
+
+/** Trains the win-chance model on decided quotes and scores the open ones. Separate so pages that don't need it skip the fit. */
+export const loadWinModel = cache(async (orgId: string) => {
+  const [{ quoteRows, decided, clientById, jobsByClient }, prices] = await Promise.all([loadAnalytics(orgId), loadPriceModel(orgId)]);
+  const hadPriorWork = (clientId: string | null, when: number, jobId: string | null = null) =>
+    !!clientId && (jobsByClient.get(clientId) ?? []).some((j) => j.id !== jobId && (j.startDate ?? j.createdAt).getTime() < when);
+  // Decided quotes are measured against a prediction made without them, or each would drag its own benchmark along.
+  const leftOut = new Map(prices.model?.rows.map((r, i) => [r.id, Math.exp(prices.model!.loo[i])]));
+  const usualFor = (q: Quote) => (DECIDED.includes(q.status) ? (usesOf(workOf(q)).size ? leftOut.get(q.id) ?? null : null) : prices.usual(workOf(q), q.id));
+  const featuresFor = (q: Quote) =>
+    quoteFeatures(q, q.clientId ? clientById.get(q.clientId) : undefined, hadPriorWork(q.clientId, (q.sentAt ?? q.createdAt).getTime(), q.jobId), usualFor(q));
   const examples: Example[] = decided.map((q) => ({ features: featuresFor(q), won: q.status === "accepted" }));
   const win = trainWinModel(examples, WIN_FEATURES);
 
@@ -221,6 +269,6 @@ export const loadWinModel = cache(async (orgId: string, gstRegistered: boolean) 
     .map((q) => ({ quote: q, client: q.clientId ? clientById.get(q.clientId) : undefined, prediction: win.ok ? win.model.predict(featuresFor(q)) : null }))
     .sort((a, b) => (b.prediction?.probability ?? 0) * toCents(b.quote.subtotal) - (a.prediction?.probability ?? 0) * toCents(a.quote.subtotal));
 
-  return { win, openQuotes, featuresFor };
+  return { win, openQuotes, featuresFor, examples, hadPriorWork };
 });
 export type { CustomerScore };

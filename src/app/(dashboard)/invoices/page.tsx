@@ -6,6 +6,7 @@ import { getOrg } from "@/lib/auth";
 import { INVOICE_STATUS_LABELS, INVOICE_STATUS_TONES } from "@/lib/constants";
 import { formatCents, formatDate, formatRelativeDays } from "@/lib/format";
 import { toCents } from "@/lib/money";
+import { isPastDay } from "@/lib/periods";
 import { EmptyState, LinkButton, Page, PageHeader, Pill, Row, Section, Segmented, StatTile } from "@/components/kit/ui";
 
 export const metadata = { title: "Invoices" };
@@ -39,10 +40,10 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
       .limit(300),
     db.select({ status: invoices.status, total: invoices.total, dueDate: invoices.dueDate, paidAt: invoices.paidAt }).from(invoices).where(eq(invoices.orgId, org.id)),
   ]);
-  const rows = filter === "overdue" ? rowsRaw.filter((r) => r.inv.dueDate && r.inv.dueDate < now) : rowsRaw;
+  const rows = filter === "overdue" ? rowsRaw.filter((r) => isPastDay(r.inv.dueDate, now)) : rowsRaw;
 
   const open = all.filter((i) => i.status === "sent");
-  const overdue = open.filter((i) => i.dueDate && i.dueDate < now);
+  const overdue = open.filter((i) => isPastDay(i.dueDate, now));
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
   const paidThisMonth = all.filter((i) => i.status === "paid" && i.paidAt && i.paidAt >= monthStart);
 
@@ -73,7 +74,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
       ) : (
         <Section flush>
           {rows.map(({ inv, clientName }) => {
-            const late = inv.status === "sent" && inv.dueDate && inv.dueDate < now;
+            const late = inv.status === "sent" && isPastDay(inv.dueDate, now);
             return (
               <Row
                 key={inv.id}
