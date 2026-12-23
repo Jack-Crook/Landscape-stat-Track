@@ -21,7 +21,7 @@ const FILTERS: { value: string; label: string; match: (c: CustomerScore) => bool
 export default async function CustomersPage({ searchParams }: { searchParams: Promise<{ show?: string }> }) {
   const org = await getOrg();
   const { show = "all" } = await searchParams;
-  const a = await loadAnalytics(org.id, org.gstRegistered);
+  const a = await loadAnalytics(org.id);
   const withJobs = a.customers.filter((c) => c.jobs > 0);
 
   if (withJobs.length === 0) {

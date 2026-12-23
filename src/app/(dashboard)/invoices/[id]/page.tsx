@@ -6,8 +6,9 @@ import { db } from "@/db";
 import { invoices } from "@/db/schema";
 import { getOrg } from "@/lib/auth";
 import { allJobOptions, clientOptions } from "@/lib/data/lookups";
+import { isUuid } from "@/lib/ids";
 import { toCents } from "@/lib/money";
-import { daysBetween, toDateInput } from "@/lib/periods";
+import { daysBetween, isPastDay, toDateInput } from "@/lib/periods";
 import { INVOICE_STATUS_LABELS, INVOICE_STATUS_TONES } from "@/lib/constants";
 import { formatCents, formatDate, formatQuantity } from "@/lib/format";
 import { KeyValue, LinkButton, Notice, Page, PageHeader, Pill, Section } from "@/components/kit/ui";
@@ -26,6 +27,7 @@ export default async function InvoicePage({
   const org = await getOrg();
   const { id } = await params;
   const { edit } = await searchParams;
+  if (!isUuid(id)) notFound();
   const inv = await db.query.invoices.findFirst({
     where: and(eq(invoices.id, id), eq(invoices.orgId, org.id)),
     with: { client: true, job: { columns: { id: true, name: true } } },
@@ -48,7 +50,7 @@ export default async function InvoicePage({
   }
 
   const now = new Date();
-  const overdueDays = inv.status === "sent" && inv.dueDate && inv.dueDate < now ? daysBetween(inv.dueDate, now) : 0;
+  const overdueDays = inv.status === "sent" && inv.dueDate && isPastDay(inv.dueDate, now) ? Math.max(1, daysBetween(inv.dueDate, now)) : 0;
   const emailBody = encodeURIComponent(
     `Hi${inv.client?.name ? ` ${inv.client.name.split(" ")[0]}` : ""},\n\nPlease find invoice ${inv.number} for ${formatCents(toCents(inv.total))}${inv.dueDate ? `, due ${formatDate(inv.dueDate)}` : ""}.\n\n${org.bankBsb && org.bankAccountNumber ? `Bank transfer: ${org.bankAccountName ?? org.name}, BSB ${org.bankBsb}, Acc ${org.bankAccountNumber}, ref ${inv.number}\n\n` : ""}Thanks,\n${org.ownerName ?? org.name}`
   );
@@ -60,7 +62,7 @@ export default async function InvoicePage({
         back={{ href: "/invoices", label: "Invoices" }}
         subtitle={
           <span className="flex flex-wrap items-center gap-2">
-            {overdueDays > 0 ? <Pill tone="red">Overdue {overdueDays} days</Pill> : <Pill tone={INVOICE_STATUS_TONES[inv.status]}>{INVOICE_STATUS_LABELS[inv.status]}</Pill>}
+            {overdueDays > 0 ? <Pill tone="red">Overdue {overdueDays} day{overdueDays === 1 ? "" : "s"}</Pill> : <Pill tone={INVOICE_STATUS_TONES[inv.status]}>{INVOICE_STATUS_LABELS[inv.status]}</Pill>}
             {inv.client && (
               <Link href={`/clients/${inv.client.id}`} className="font-medium text-tint-ink">
                 {inv.client.name}

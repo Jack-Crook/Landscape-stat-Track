@@ -28,7 +28,8 @@ describe.skipIf(!reachable)("data layer (Postgres)", async () => {
   const { provisionUser } = await import("@/lib/provision");
   const { loadLedger } = await import("@/lib/data/ledger");
   const { expenseBreakdown } = await import("@/lib/data/expenses");
-  const { recomputeJobTotals } = await import("@/lib/data/jobs");
+  const { recomputeJobTotals, syncJobStatus } = await import("@/lib/data/jobs");
+  const { checkPrice } = await import("@/lib/data/price-check");
   const { createInvoice } = await import("@/lib/data/invoices");
   const { writeItems, findDuplicate } = await import("@/lib/data/receipts");
   const { topItems, spendingByCategory, itemPurchases } = await import("@/lib/data/spending");
@@ -158,5 +159,52 @@ describe.skipIf(!reachable)("data layer (Postgres)", async () => {
     const ledger = await loadLedger(orgId);
     expect(ledger.receipts.every((r) => r.vendor !== "Their client")).toBe(true);
     expect((await topItems(other.orgId)).length).toBe(0);
+  });
+
+  it("keeps a job's status and profit right through a deposit, the final invoice and a void", async () => {
+    const [job] = await db.insert(schema.jobs).values({ orgId, name: "Deposit job", quotedPrice: "11000.00", status: "in_progress" }).returning();
+    const invoice = (number: string, total: string) =>
+      db
+        .insert(schema.invoices)
+        .values({ orgId, jobId: job.id, number, status: "paid", issueDate: inRange, paidAt: inRange, lineItems: [], subtotal: total, gstAmount: "0", total, amountPaid: total })
+        .returning();
+    const now = async () => (await db.query.jobs.findFirst({ where: eq(schema.jobs.id, job.id) }))!;
+
+    const [deposit] = await invoice("DEP-1", "2200.00");
+    await syncJobStatus(job.id);
+    const afterDeposit = await now();
+    expect(afterDeposit.status).toBe("in_progress");
+    expect(Number(afterDeposit.profit)).toBeGreaterThan(9000);
+
+    const [final] = await invoice("DEP-2", "8800.00");
+    await syncJobStatus(job.id);
+    expect((await now()).status).toBe("paid");
+    expect((await now()).completedAt).not.toBeNull();
+
+    for (const i of [deposit, final]) await db.update(schema.invoices).set({ status: "void" }).where(eq(schema.invoices.id, i.id));
+    await syncJobStatus(job.id);
+    expect((await now()).status).toBe("completed");
+  });
+
+  it("prices work from this org's quotes only, and never from the quote being priced", async () => {
+    const rows = await db
+      .insert(schema.quotes)
+      .values(
+        Array.from({ length: 12 }, (_, i) => ({
+          orgId, title: `Wall ${i}`, category: "Test walls", workSize: String(5 + i * 2), workUnit: "m", material: "Stone", status: "accepted" as const,
+          subtotal: String((5 + i * 2) * 100), gstAmount: "0", total: String((5 + i * 2) * 100), sentAt: inRange,
+        }))
+      )
+      .returning();
+    const work = { category: "test walls", size: 15, unit: "m", height: null, material: "stone", access: null, clientId: null, price: null, cost: null };
+    const check = await checkPrice(orgId, { ...work, quoteId: null });
+    expect(check.estimate!.price / 1500).toBeGreaterThan(0.93);
+    expect(check.estimate!.price / 1500).toBeLessThan(1.07);
+    expect(check.similar[0].title).toBe("Wall 5");
+    const own = await checkPrice(orgId, { ...work, quoteId: rows[5].id });
+    expect(own.similar.map((q) => q.title)).not.toContain("Wall 5");
+
+    const other = await provisionUser({ clerkId: "it-other-prices", name: "Other", email: "other-prices@example.com", orgName: "Other" });
+    expect(await checkPrice(other.orgId, { ...work, quoteId: null })).toMatchObject({ estimate: null, similar: [], chance: null });
   });
 });

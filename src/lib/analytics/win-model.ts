@@ -162,6 +162,7 @@ export function trainWinModel(examples: Example[], specs: FeatureSpec[]): TrainR
     if (col.kind === "number") {
       const perUnit = w[j + 1] / col.sd;
       if (spec.key === "logPrice") numericEffects.push({ group: spec.key, label: spec.label, multiplier: Math.exp(perUnit * Math.log10(2)), per: "each time the price doubles" });
+      else if (spec.key === "relPrice") numericEffects.push({ group: spec.key, label: spec.label, multiplier: Math.exp(perUnit * 10), per: "for each 10% above your usual price" });
       else numericEffects.push({ group: spec.key, label: spec.label, multiplier: Math.exp(perUnit * 10), per: "per 10 points" });
       return;
     }

@@ -173,3 +173,22 @@ export const AGE_BRACKETS = [
 ] as const;
 
 export const AGE_BRACKET_LABELS: Record<string, string> = Object.fromEntries(AGE_BRACKETS.map((s) => [s.key, s.label]));
+
+// ─── The work on a quote, for the price model ────────────────────────────────
+
+export const WORK_UNITS = [
+  { key: "m2", label: "m²" },
+  { key: "m", label: "metres" },
+  { key: "m3", label: "m³" },
+  { key: "hours", label: "hours" },
+  { key: "each", label: "items" },
+] as const;
+export const WORK_UNIT_KEYS = ["m2", "m", "m3", "hours", "each"] as const;
+export const WORK_UNIT_LABELS: Record<string, string> = Object.fromEntries(WORK_UNITS.map((s) => [s.key, s.label]));
+
+export const SITE_ACCESS = [
+  { key: "easy", label: "Easy" },
+  { key: "normal", label: "Normal" },
+  { key: "hard", label: "Hard" },
+] as const;
+export const SITE_ACCESS_KEYS = ["easy", "normal", "hard"] as const;

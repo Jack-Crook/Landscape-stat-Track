@@ -4,9 +4,8 @@ import { useMemo, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { lineItemTotals } from "@/lib/gst";
 import { formatCents } from "@/lib/format";
+import { parseEditable, subtotalOf, type EditableLine } from "@/lib/line-items";
 import { Button } from "@/components/kit/ui";
-
-export type EditableLine = { description: string; quantity: string; unitPrice: string };
 
 export function toEditable(items: { description: string; quantity: number; unitPrice: number }[] | undefined): EditableLine[] {
   if (!items || items.length === 0) return [{ description: "", quantity: "1", unitPrice: "" }];
@@ -21,31 +20,22 @@ export function LineItemsEditor({
   initial,
   gstRegistered,
   error,
-  onSubtotalChange,
+  onChange,
 }: {
   initial: EditableLine[];
   gstRegistered: boolean;
   error?: string;
-  onSubtotalChange?: (cents: number) => void;
+  onChange?: (rows: EditableLine[]) => void;
 }) {
   const [rows, setRows] = useState<EditableLine[]>(initial);
-  const parsed = useMemo(
-    () =>
-      rows
-        .filter((r) => r.description.trim() || r.unitPrice)
-        .map((r) => ({ description: r.description.trim(), quantity: Number(r.quantity) || 0, unitPrice: Number(r.unitPrice.replace(/[$,]/g, "")) || 0 })),
-    [rows]
-  );
+  const parsed = useMemo(() => parseEditable(rows), [rows]);
   const totals = lineItemTotals(parsed, gstRegistered);
 
-  const update = (i: number, patch: Partial<EditableLine>) => {
-    const next = rows.map((r, j) => (j === i ? { ...r, ...patch } : r));
+  const change = (next: EditableLine[]) => {
     setRows(next);
-    if (onSubtotalChange) {
-      const p = next.map((r) => ({ quantity: Number(r.quantity) || 0, unitPrice: Number(r.unitPrice.replace(/[$,]/g, "")) || 0 }));
-      onSubtotalChange(lineItemTotals(p, false).subtotal);
-    }
+    onChange?.(next);
   };
+  const update = (i: number, patch: Partial<EditableLine>) => change(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
 
   return (
     <div>
@@ -59,7 +49,7 @@ export function LineItemsEditor({
       </div>
       <ul className="space-y-3 sm:space-y-2">
         {rows.map((r, i) => {
-          const amount = Math.round((Number(r.quantity) || 0) * (Number(r.unitPrice.replace(/[$,]/g, "")) || 0) * 100);
+          const amount = subtotalOf([r]);
           return (
             <li key={i} className="grid grid-cols-[1fr_1fr_auto] gap-2 rounded-xl bg-surface-2 p-2 sm:grid-cols-[1fr_80px_120px_110px_36px] sm:items-center sm:bg-transparent sm:p-0">
               <input
@@ -91,7 +81,7 @@ export function LineItemsEditor({
                 size="sm"
                 aria-label={`Remove line ${i + 1}`}
                 disabled={rows.length === 1}
-                onClick={() => setRows(rows.filter((_, j) => j !== i))}
+                onClick={() => change(rows.filter((_, j) => j !== i))}
                 className="self-end sm:self-center"
               >
                 <Trash2 className="h-4 w-4" />
@@ -100,7 +90,7 @@ export function LineItemsEditor({
           );
         })}
       </ul>
-      <Button type="button" variant="plain" size="sm" className="mt-2" onClick={() => setRows([...rows, { description: "", quantity: "1", unitPrice: "" }])}>
+      <Button type="button" variant="plain" size="sm" className="mt-2" onClick={() => change([...rows, { description: "", quantity: "1", unitPrice: "" }])}>
         <Plus className="h-4 w-4" /> Add line
       </Button>
       {error && (

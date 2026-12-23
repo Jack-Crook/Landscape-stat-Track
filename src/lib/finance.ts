@@ -170,7 +170,7 @@ export function seriesByRange(
 // ─── Jobs ─────────────────────────────────────────────────────────────────────
 
 export type JobFinancials = {
-  /** What the client pays, GST-inclusive. Invoiced total if invoiced, else the quoted price. */
+  /** What the client pays, GST-inclusive. Invoiced total if invoiced, else the quoted price (a deposit on a job underway doesn't shrink it). */
   priceInc: Cents;
   revenue: Cents; // ex GST when registered
   costs: {
@@ -193,6 +193,8 @@ export type JobFinancials = {
 };
 
 export function jobFinancials(input: {
+  /** Job status. Until the job itself is marked invoiced, invoices so far may only be a deposit. */
+  status?: string;
   quotedPrice: string | number | null;
   invoices?: Array<{ status: string; total: string | number }>;
   costLines: Array<{ type: string; amount: string | number; gstAmount: string | number }>;
@@ -204,7 +206,8 @@ export function jobFinancials(input: {
 }): JobFinancials {
   const live = (input.invoices ?? []).filter((i) => i.status !== "void");
   const invoiced = live.reduce((s, i) => s + toCents(i.total), 0);
-  const priceInc = live.length > 0 ? invoiced : toCents(input.quotedPrice);
+  const unbilled = input.status === "quoted" || input.status === "in_progress" || input.status === "completed";
+  const priceInc = live.length === 0 ? toCents(input.quotedPrice) : unbilled ? Math.max(invoiced, toCents(input.quotedPrice)) : invoiced;
   const hasPrice = live.length > 0 || (input.quotedPrice != null && input.quotedPrice !== "");
   const revenue = input.gstRegistered ? priceInc - Math.round(priceInc / 11) : priceInc;
 

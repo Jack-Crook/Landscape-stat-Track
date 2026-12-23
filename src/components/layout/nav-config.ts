@@ -3,6 +3,7 @@ import {
   Briefcase,
   Gauge,
   Megaphone,
+  Tag,
   Target,
   TrendingUp,
   Camera,
@@ -43,6 +44,7 @@ export const GROUPS: { title?: string; items: Item[] }[] = [
     items: [
       { href: "/insights", label: "Insights", icon: Lightbulb },
       { href: "/analytics/profit", label: "Profit analysis", icon: TrendingUp },
+      { href: "/analytics/pricing", label: "Price guide", icon: Tag },
       { href: "/analytics/win-chance", label: "Win chance", icon: Target },
       { href: "/analytics/customers", label: "Customer scores", icon: Gauge },
       { href: "/analytics/marketing", label: "Lead sources & areas", icon: Megaphone },

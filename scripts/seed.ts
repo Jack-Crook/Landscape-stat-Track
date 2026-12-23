@@ -53,6 +53,23 @@ const LEADS: [key: string, weight: number, effect: number][] = [
 ];
 const TYPE_EFFECT: Record<string, number> = { residential: 0, rental: -0.4, commercial: 0.2, body_corporate: -0.6, public: -0.3 };
 const AGE_EFFECT: Record<string, number> = { "18-29": -0.5, "30-44": -0.1, "45-59": 0.2, "60-74": 0.5, "75+": 0.4 };
+// How he prices each kind of work: price = base x size^slope x height^0.7 x material x access.
+// The price guide should find these.
+type Kind = { unit: string; size: [number, number]; base: number; slope: number; height?: [number, number]; materials?: [string, number][] };
+const WORK: Record<string, Kind> = {
+  "Lawn mowing": { unit: "m2", size: [150, 900], base: 4.2, slope: 0.6 },
+  "Garden maintenance": { unit: "hours", size: [2, 8], base: 85, slope: 0.95 },
+  "Landscape construction": { unit: "m2", size: [20, 120], base: 260, slope: 0.8 },
+  Paving: { unit: "m2", size: [10, 70], base: 190, slope: 0.88, materials: [["Concrete pavers", 0.85], ["Travertine", 1.25], ["Sandstone", 1.4]] },
+  "Retaining walls": { unit: "m", size: [5, 30], base: 460, slope: 0.86, height: [0.4, 1.4], materials: [["Treated pine sleeper", 0.8], ["Concrete sleeper", 1.1], ["Sandstone blocks", 1.5]] },
+  "Turf laying": { unit: "m2", size: [40, 300], base: 42, slope: 0.85, materials: [["Sir Walter buffalo", 1.1], ["Couch", 0.9]] },
+  Irrigation: { unit: "m", size: [30, 150], base: 48, slope: 0.85 },
+  "Hedging & pruning": { unit: "m", size: [5, 40], base: 26, slope: 0.85, height: [1, 3.5] },
+  Planting: { unit: "each", size: [8, 60], base: 24, slope: 0.85 },
+  "Green waste removal": { unit: "m3", size: [2, 10], base: 95, slope: 0.8 },
+};
+const normal = () => Math.sqrt(-2 * Math.log(1 - rand())) * Math.cos(2 * Math.PI * rand());
+
 const PAY_DAYS: Record<string, [number, number]> = { residential: [1, 14], rental: [7, 25], commercial: [10, 30], body_corporate: [25, 50], public: [14, 35] };
 const weighted = <T,>(items: [T, number][]) => {
   let r = rand() * items.reduce((s, [, w]) => s + w, 0);
@@ -253,9 +270,18 @@ async function main() {
       const category = pick(CATS);
       const big = BIG.includes(category);
       const haggle = client.leadSource === "job_sites" ? 0.85 : 1;
-      const priceEx = Math.round((big ? between(1200, 9000) : between(150, 700)) * haggle);
-      const hours = big ? Math.round(between(8, 40)) : Math.round(between(1, 6) * 2) / 2;
-      const estimated = Math.round(priceEx * between(0.35, 0.6));
+      const kind = WORK[category];
+      const size = Math.round(Math.exp(between(Math.log(kind.size[0]), Math.log(kind.size[1]))));
+      const height = kind.height ? Math.round(between(...kind.height) * 10) / 10 : null;
+      const [material, dearer] = kind.materials ? pick(kind.materials) : [null, 1];
+      const access = weighted<string>([["easy", 25], ["normal", 50], ["hard", 25]]);
+      const usual = kind.base * size ** kind.slope * (height ? (height / (kind.height![0] + kind.height![1]) * 2) ** 0.7 : 1) * dearer * ({ easy: 0.92, hard: 1.18 }[access] ?? 1);
+      // How far above or below his own usual price he went, on the day.
+      const markup = normal() * 0.14;
+      const priceEx = Math.max(60, Math.round(usual * Math.exp(markup) * haggle));
+      const described = rand() < 0.85; // he doesn't always write the size down
+      const hours = Math.max(1, Math.round((usual / 75) * between(0.4, 0.6)));
+      const estimated = Math.round(usual * between(0.45, 0.62));
       const lines = [
         { description: `${category}: labour`, quantity: hours, unitPrice: 75 },
         { description: `${category}: materials & supply`, quantity: 1, unitPrice: Math.max(0, priceEx - hours * 75) },
@@ -264,7 +290,7 @@ async function main() {
       const sentAt = day(d, 0);
       const z =
         -0.1 + (LEADS.find(([k]) => k === client.leadSource)?.[2] ?? 0) + (TYPE_EFFECT[client.clientType ?? "residential"] ?? 0) +
-        (AGE_EFFECT[client.ageBracket ?? ""] ?? 0) - 0.55 * Math.log2(Math.max(sub, 100) / 1000) + (returning ? 1.0 : 0) + (client.km > 25 ? -0.5 : 0) + season;
+        (AGE_EFFECT[client.ageBracket ?? ""] ?? 0) - 0.55 * Math.log2(Math.max(sub, 100) / 1000) + (returning ? 1.0 : 0) - 5 * Math.log((sub / usual)) + (client.km > 25 ? -0.5 : 0) + season;
       const won = rand() < 1 / (1 + Math.exp(-z));
       const ageDays = (now.getTime() - d.getTime()) / 86_400_000;
       const status = ageDays < 10 ? (rand() < 0.2 ? "draft" : "sent") : won ? "accepted" : rand() < 0.6 ? "declined" : "no_response";
@@ -273,6 +299,8 @@ async function main() {
         .values({
           orgId, clientId: client.id, number: `Q-${String(quoteNo++).padStart(4, "0")}`, title: `${category} for ${client.name.split(" ")[0]}`, category,
           estimatedCost: money(estimated), lineItems: JSON.stringify(lines), subtotal: money(sub), gstAmount: money(sub * 0.1), total: money(sub * 1.1),
+          workSize: described ? String(size) : null, workUnit: described ? kind.unit : null, workHeight: described && height ? String(height) : null,
+          material: described ? material : null, siteAccess: described ? access : null,
           status, sentAt: status === "draft" ? null : sentAt, respondedAt: ["accepted", "declined", "no_response"].includes(status) ? day(sentAt, Math.round(between(1, 10))) : null,
           createdAt: day(sentAt, -1),
         })

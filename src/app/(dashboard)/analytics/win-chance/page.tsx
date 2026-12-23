@@ -18,7 +18,7 @@ function chanceTone(p: number) {
 
 export default async function WinChancePage() {
   const org = await getOrg();
-  const a = await loadWinModel(org.id, org.gstRegistered);
+  const a = await loadWinModel(org.id);
 
   if (!a.win.ok) {
     return (

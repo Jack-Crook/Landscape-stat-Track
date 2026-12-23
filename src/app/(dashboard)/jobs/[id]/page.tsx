@@ -8,6 +8,7 @@ import { getOrg } from "@/lib/auth";
 import { getJobDetail } from "@/lib/data/jobs";
 import { clientOptions, jobCategoryOptions } from "@/lib/data/lookups";
 import { jobFinancials } from "@/lib/finance";
+import { isUuid } from "@/lib/ids";
 import { toCents } from "@/lib/money";
 import { toDateInput } from "@/lib/periods";
 import {
@@ -39,6 +40,7 @@ export default async function JobPage({
   const org = await getOrg();
   const { id } = await params;
   const { edit } = await searchParams;
+  if (!isUuid(id)) notFound();
   const job = await getJobDetail(org.id, id);
   if (!job) notFound();
 
@@ -74,6 +76,7 @@ export default async function JobPage({
     .limit(50);
 
   const f = jobFinancials({
+    status: job.status,
     quotedPrice: job.quotedPrice,
     invoices: job.invoices,
     costLines: job.costLines,

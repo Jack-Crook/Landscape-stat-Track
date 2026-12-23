@@ -1,18 +1,18 @@
 "use server";
 
 import { z } from "zod";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
-import { invoices, jobs } from "@/db/schema";
+import { invoices } from "@/db/schema";
 import { getOrg, requireOrg } from "@/lib/auth";
 import { formObject, invalid, optionalDate, optionalText, optionalUuid, requiredDate, type FormState } from "@/lib/actions";
 import { lineItemTotals } from "@/lib/gst";
 import { lineItemsField } from "@/lib/line-items";
 import { fromCents } from "@/lib/money";
 import { createInvoice } from "@/lib/data/invoices";
-import { recomputeJobTotals } from "@/lib/data/jobs";
+import { syncJobStatus } from "@/lib/data/jobs";
 import { ownsClient, ownsJob } from "@/lib/data/ownership";
 
 const invoiceSchema = z.object({
@@ -28,16 +28,6 @@ function touch(jobId?: string | null) {
   revalidatePath("/invoices");
   revalidatePath("/");
   if (jobId) revalidatePath(`/jobs/${jobId}`);
-}
-
-/** Moves a job's status to match its invoices (sent → invoiced, all paid → paid). */
-async function syncJobStatus(jobId: string | null) {
-  if (!jobId) return;
-  const rows = await db.select({ status: invoices.status }).from(invoices).where(and(eq(invoices.jobId, jobId), ne(invoices.status, "void")));
-  if (rows.length === 0) return;
-  const status = rows.every((r) => r.status === "paid") ? "paid" : rows.some((r) => r.status === "sent" || r.status === "paid") ? "invoiced" : null;
-  if (status) await db.update(jobs).set({ status, updatedAt: new Date() }).where(eq(jobs.id, jobId));
-  await recomputeJobTotals(jobId);
 }
 
 export async function saveInvoice(_prev: FormState, formData: FormData): Promise<FormState> {
@@ -111,6 +101,7 @@ export async function recordPayment(_prev: FormState, formData: FormData): Promi
   const { orgId } = await requireOrg();
   const inv = await owned(orgId, String(formData.get("id") ?? ""));
   if (!inv) return { ok: false, message: "Invoice not found" };
+  if (inv.status === "void") return { ok: false, message: "This invoice is void, so it can't be paid." };
   const parsed = z.object({ paidAt: requiredDate }).safeParse(formObject(formData));
   if (!parsed.success) return invalid(parsed.error);
   if (parsed.data.paidAt > new Date(Date.now() + 86_400_000)) return { ok: false, errors: { paidAt: ["That's in the future"] } };
@@ -129,7 +120,7 @@ export async function markUnpaid(formData: FormData) {
   const inv = await owned(orgId, String(formData.get("id") ?? ""));
   if (!inv || inv.status !== "paid") return;
   await db.update(invoices).set({ status: "sent", paidAt: null, amountPaid: "0", updatedAt: new Date() }).where(eq(invoices.id, inv.id));
-  if (inv.jobId) await db.update(jobs).set({ status: "invoiced", updatedAt: new Date() }).where(eq(jobs.id, inv.jobId));
+  await syncJobStatus(inv.jobId);
   touch(inv.jobId);
   revalidatePath(`/invoices/${inv.id}`);
 }
@@ -137,16 +128,16 @@ export async function markUnpaid(formData: FormData) {
 export async function voidInvoice(formData: FormData) {
   const { orgId } = await requireOrg();
   const inv = await owned(orgId, String(formData.get("id") ?? ""));
-  if (!inv) return;
+  if (!inv || inv.status === "paid" || inv.status === "void") return;
   if (inv.status === "draft") {
     // Drafts were never issued: delete instead of leaving a void in the sequence.
     await db.delete(invoices).where(eq(invoices.id, inv.id));
-    if (inv.jobId) await recomputeJobTotals(inv.jobId);
+    await syncJobStatus(inv.jobId);
     touch(inv.jobId);
     redirect("/invoices");
   }
   await db.update(invoices).set({ status: "void", updatedAt: new Date() }).where(eq(invoices.id, inv.id));
-  if (inv.jobId) await recomputeJobTotals(inv.jobId);
+  await syncJobStatus(inv.jobId);
   touch(inv.jobId);
   revalidatePath(`/invoices/${inv.id}`);
 }

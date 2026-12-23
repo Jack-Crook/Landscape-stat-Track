@@ -15,7 +15,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "db:seed": "tsx scripts/seed.ts"
+    "db:seed": "tsx scripts/seed.ts",
+    "import:quotes": "tsx scripts/import-quotes.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.8.0",
